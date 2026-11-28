@@ -49,12 +49,13 @@ r = summarize(sim, a.workload)
 print(f"\n{a.mode} on {a.workload}: pool {a.pool} pages, T {T:.1f} GPU-s, M {a.M} pages, beta {beta:.4f}, {a.kind}, "
       f"{a.charge} pays, {a.horizon:.0f} s")
 print(f"  iterations run: {sim.iterations}   (prefill time {sim.prefill_time:.0f} s, decode time {sim.decode_time:.0f} s)")
-print(f"  short clients: mean TTFT {r['ttft_all_short_s']:.1f} s, {r['finished_short']} requests finished")
-print(f"  long clients:  mean TTFT {r['ttft_all_long_s']:.1f} s, {r['finished_long']} requests finished, {r['waiting_long']} still waiting at the end")
+print(f"  short clients: mean TTFT {r['ttft_short_s']:.1f} s, end-to-end {r['e2e_short_s']:.1f} s, {r['finished_short']} requests finished")
+print(f"  long clients:  mean TTFT {r['ttft_long_s']:.1f} s ({r['waiting_long']} still waiting for a first token at the end), "
+      f"end-to-end {r['e2e_long_s']:.1f} s, suspended {r['suspended_long_s']:.1f} s, {r['finished_long']} requests finished")
 print(f"  throughput {r['throughput_tok_s']:.0f} tokens/s")
 print(f"  Jain's index: tokens {r['jain_tokens']:.2f}, GPU time {r['jain_gpu']:.2f}, memory-time {r['jain_mem']:.2f}")
-print(f"  largest service gap: {r['gap_tokens']:.0f} tokens, {r['gap_gpu']:.1f} GPU-s, {r['gap_mem']:.0f} page-s")
-print(f"  preemptions: {r['preemptions']}, costing {r['preempt_time_s']:.2f} s in total")
+print(f"  largest service gap over an interval with both clients backlogged: {r['igap_tokens']:.0f} tokens, {r['igap_gpu']:.1f} GPU-s, {r['igap_mem']:.0f} page-s")
+print(f"  preemptions: {r['preemptions']} ({r['preempt_zero_token']} before the victim's first token), costing {r['preempt_time_s']:.2f} s in total")
 print("\n  per client:")
 for c in sim.clients:
     print(f"    {c.kind:5s} {c.id}: counter {c.counter:8.1f}   finished {len(c.finished):3d}   "

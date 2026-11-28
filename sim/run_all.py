@@ -94,9 +94,10 @@ def main():
     print_summary(rows)
     write_csv(os.path.join(RES, "runs.csv"), rows)
 
-    # sweeps on the mixed workload
+    # sweeps on the mixed workload. The 1/8 point is beta_fit, the slowdown the simulator's own decode model
+    # imposes (e * PAGE / d), so the sweep shows what the measured price does relative to the modelled cost.
     sweeps = []
-    for k in (0.0, 0.25, 0.5, 1.0, 2.0, 4.0):
+    for k in (0.0, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0):
         for mode, name in (("b2_mem", "beta"), ("b2_mem_preempt", "beta_preempt")):
             row, _ = run(mode, "mixed", cost, beta * k, T, M, label=f"beta x{k} {mode}")
             row["sweep"] = name; row["x"] = k
@@ -119,6 +120,13 @@ def main():
             row["sweep"] = f"pool_{mode}"; row["x"] = pool
             sweeps.append(row)
     POOL_PAGES = saved
+    # batching model: the five configurations again with every sequence paying the full fixed decode cost.
+    # Finding 1's sign depends on this; findings 2 and 3 do not.
+    additive = Cost(bandwidth_gbps=PCIE_GBPS, shared=False)
+    for mode in MODES:
+        row, _ = run(mode, "mixed", additive, beta, T, M, label=f"additive {mode}")
+        row["sweep"] = "batching"; row["x"] = "additive"
+        sweeps.append(row)
     write_csv(os.path.join(RES, "sweeps.csv"), sweeps)
 
 

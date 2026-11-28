@@ -51,11 +51,15 @@ def short_run(label, rng, rows):
     for i in range(SHORT_N):
         j = call(random_prompt(SHORT[0], rng), SHORT[1])
         # TTFT is not reported directly; prefill time is the part of it the scheduler controls.
-        rows.append(dict(run=label, i=i, prompt_tokens=j["prompt_eval_count"],
+        # eval_tokens: how many output tokens the model actually produced. num_predict is only a cap; the prompt
+        # asks for ten words, so the November 26 run produced 5 to 30 tokens per call, not 64. (Column added
+        # November 28; the saved csv from November 26 does not have it.)
+        rows.append(dict(run=label, i=i, prompt_tokens=j["prompt_eval_count"], eval_tokens=j["eval_count"],
                          prefill_s=round(j["prompt_eval_duration"] / 1e9, 4),
                          decode_ms_per_tok=round(1000 * j["eval_duration"] / 1e9 / j["eval_count"], 2),
                          wall_s=round(j["wall_s"], 3)))
-        print(f"  {label} #{i}: prefill {rows[-1]['prefill_s']:.2f} s, decode {rows[-1]['decode_ms_per_tok']:.1f} ms/tok, wall {rows[-1]['wall_s']:.1f} s")
+        print(f"  {label} #{i}: prefill {rows[-1]['prefill_s']:.2f} s, {rows[-1]['eval_tokens']} tokens at "
+              f"{rows[-1]['decode_ms_per_tok']:.1f} ms/tok, wall {rows[-1]['wall_s']:.1f} s")
 
 
 def long_loop(stop, rng, log):

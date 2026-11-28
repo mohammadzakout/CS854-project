@@ -268,7 +268,7 @@ s = fig_slide("Measurement 1: What a Prompt Token and an Output Token Cost", os.
     ("No clients here: one request, alone on the GPU, 21 times.", "Each dot is one call: send a prompt of N tokens, ask for 64 output tokens, read the two timings Ollama reports."),
     ("Left:", "how long until the first output token, against N. 2.5 ms per prompt token; an 8K prompt takes 21 s."),
     ("Right:", "how long each of the 64 output tokens took, against the same N, because the prompt sits in the KV cache meanwhile. 20.7 ms + 0.63 ms per 1K held."),
-], h=3.4, size=16)
+], h=3.2, size=16)
 notes(s, (
     "Measurement one. Ollama reports, for every call, how many prompt tokens it processed and how long, and how many output tokens and "
     "how long. Twenty-one calls, prompt lengths from 128 to 8K, three repeats each, and the prompt is fresh random words every time "
@@ -280,9 +280,10 @@ notes(s, (
     "thousand tokens held in the KV cache. That slope is the physical meaning of memory held over time: every page you hold makes every "
     "step slower, for you and for everyone sharing the step.\n\n"
     "The trap to avoid when someone asks about weights: alone, an output token looks eight times dearer than a prompt token. But in a "
-    "batch the 20.7 milliseconds is one step for everyone. With six requests running, each one's output token costs about 3.5 ms plus "
-    "its own KV read. So the expensive thing is the prompt. In the simulator a short request costs the GPU 0.7 seconds and a long one 28, "
-    "a ratio of 40. Flat tokens price the same pair at 384 against 8,704, a ratio of 23.\n\n"
+    "batch the 20.7 milliseconds is one step for everyone, if the GPU shares it the way a server does. So the expensive thing is the "
+    "prompt. In the simulator, in a batch of twelve, a short request costs the GPU 0.6 seconds and a long one 23, a ratio of 38. Flat "
+    "tokens price the same pair at 384 against 8,704, a ratio of 23. If every sequence paid the full 20.7 ms instead, the ratio would "
+    "be 15, below the token ratio. That 'if' is what finding 1 hangs on; there is a slide for it.\n\n"
     "Memory: 128 KB per token for this model, 2 MB per 16-token page, 1 GB for an 8K request. Computed from the model's layer count "
     "and head sizes, not guessed."
 ))
@@ -290,7 +291,7 @@ notes(s, (
 s = fig_slide("Measurement 2: What a Short Request Pays for a Long Neighbour", os.path.join(RES, "fig_interference.png"), [
     ("Ollama restarted with 4 parallel slots,", "so it batches requests like a server. Ten short requests alone, then the same ten while an 8K request runs."),
     ("Alone 0.9 s, next to the long one 15 s.", "Decode 25 to 75 ms per token, and up to 1.2 s per token for the four requests that landed behind the long prefill."),
-    ("β comes from this:", "0.0039 GPU-seconds per page-second, 8× what the decode slope alone predicted."),
+    ("β is calibrated from this:", "slowdown 2.0 over 520 pages = 0.0039 per page-second. A price, not a measured cost: 8× what the decode slope alone predicts, so it is swept from 0 to 4×."),
 ], h=3.5, size=16)
 notes(s, (
     "Measurement two, the one the proposal called memory pressure. Ollama restarted with four parallel slots, so it batches requests "
@@ -306,7 +307,11 @@ notes(s, (
     "at once and see 50 to 78 milliseconds per token; during its 20 seconds of prefill you wait or stall. Only the steady-state part, "
     "the median, goes into beta, and the six steady-state values put beta within a factor of two, which is why we sweep it.\n\n"
     "Beta comes from the steady-state part, the medians, not the mean. Slowdown 2.0, divided by the 520 pages the long request holds, "
-    "is 0.0039 GPU-seconds per page-second, eight times what the decode slope alone predicted.\n\n"
+    "is 0.0039 per page-second, eight times what the decode slope alone predicts.\n\n"
+    "Say what beta is, precisely: a price, calibrated from one laptop experiment, not a measured physical cost of memory. Inside the "
+    "simulator a long request slows everyone's decode step by about 25 percent, which would be a beta of 0.0005; the measured 0.0039 "
+    "charges eight times that, because the laptop's slowdown bundles batching inefficiency and memory bandwidth contention. That is "
+    "why the sweep starts at one eighth, the simulator's own value, and why finding 3 says 'knob' rather than '0.0039'.\n\n"
     "One honest note for the limits slide: the simulator assumes the fixed 20.7 ms is shared across the batch, which is how a server GPU "
     "behaves. This measurement says that on the laptop two sequences cost three times one, so the laptop batches worse than the "
     "simulator assumes. The simulator is modelling a server, calibrated on a laptop."
@@ -328,9 +333,11 @@ notes(s, (
     "threshold T is measured against later.\n\n"
     "Facts to have ready: about 300 lines of Python, numpy only, four classes: Request, Client, GPU, Sim. It never runs the model. "
     "Each iteration lasts what Measurement 1 says, and a prefill iteration does not advance running decodes, as in vLLM without chunked "
-    "prefill. Six sanity checks run before every experiment: eight identical clients get identical service in all five modes; a client "
-    "alone has a counter equal to its own service; a request bigger than the pool is never admitted; a bursty client comes back lifted; "
-    "T set to infinity reproduces the non-preempt modes to the last digit; a small T actually fires."
+    "prefill. Twenty-one sanity checks run before every experiment: eight identical clients get identical service in all five modes; a "
+    "client alone has a counter equal to its own service; a closed-loop client is never lifted and a genuinely idle one is; a request "
+    "bigger than the pool is never admitted; T set to infinity reproduces the non-preempt modes on every field; a small T actually "
+    "fires; a preempted request still produces exactly its tokens; GPU service equals prefill plus decode time; pages never exceed "
+    "the pool; two runs give identical results."
 ))
 
 s = fig_slide("One Iteration of the Scheduler", os.path.join(DIAG, "iteration.png"), [
@@ -349,19 +356,24 @@ notes(s, (
 ))
 
 s = fig_slide("The Workload: Two Request Shapes, Drawn to Scale", os.path.join(DIAG, "workload.png"), [
-    ("A long request is 32× a short one in prompt tokens", "and 40× in measured GPU time. Flat tokens price it at 23×."),
-    ("Closed loop,", "the way serving benchmarks drive load: everyone is backlogged for all 30 minutes."),
-], h=3.9)
+    ("A long request is 32× a short one in prompt tokens", "and 38× in fitted GPU time with a shared decode step (15× if the step is not shared). Flat tokens price it at 23×."),
+    ("Closed loop,", "the way serving benchmarks drive load: everyone is backlogged for all 30 minutes. A closed-loop client is never idle, so VTC's counter lift never applies to it; that is a declared choice."),
+], h=3.7, size=16)
 notes(s, (
     "The main workload, called mixed. Two request shapes drawn to scale. A long request: 8,192 prompt tokens, 256 output tokens, "
     "528 KV pages, 21 seconds of prefill. A short request: 256 prompt, 64 output, 20 pages, 0.6 seconds of prefill. Six short clients, "
     "each keeping two requests in flight; two long clients, one in flight each. Closed loop: the next request is sent the moment one "
     "finishes, so every client is always waiting for something, which is the paper's overloaded setting. Runs are 30 simulated minutes.\n\n"
-    "The ratio to say: a long request is 32 times a short one in prompt tokens, 40 times in measured GPU time, and flat tokens price it "
-    "at 23 times. That gap between 23 and 40 is finding one.\n\n"
+    "The ratio to say: a long request is 32 times a short one in prompt tokens, 38 times in fitted GPU time if the decode step is shared "
+    "across the batch, 15 times if it is not, and flat tokens price it at 23 times. Where 23 sits relative to the real ratio is finding one.\n\n"
+    "The decision to declare, because every number depends on it: the paper's Algorithm 2 lifts a client's counter when it submits "
+    "with nothing in the queue. A closed-loop client resubmits the instant its request finishes, so we treat it as continuously "
+    "backlogged and never lift it; the theorem's guarantee is for clients backlogged throughout an interval, and that is these clients. "
+    "Applying the lift literally at every resubmission would hand the long clients about half the GPU under every configuration. "
+    "It is a choice, and it is in the report.\n\n"
     "Three other workloads exist and are in the repo: uniform short, uniform long, and bursty mixed where the long clients are on for "
-    "40 seconds out of every 100. Uniform short is the sanity case where all five configurations must tie, and they do. Bursty gives the "
-    "same ranking as mixed, so I only show mixed."
+    "40 seconds out of every 400, the one workload where the lift actually fires. Uniform short is the sanity case where all five "
+    "configurations must tie, and they do. Bursty orders the short clients' TTFT the same way as mixed, so I only show mixed."
 ))
 
 s = fig_slide("The Pool: Room for One Long Request, Not Two", os.path.join(DIAG, "pool.png"), [
@@ -380,7 +392,7 @@ s = table_slide("The Knobs, and Where Each Value Came From", ["Knob", "Value", "
     ["Pool", "640 pages = 10K tokens = 1.25 GB", "Chosen: one long request fits, two do not. Swept 560 to 1,536 pages."],
     ["Page", "16 tokens = 2 MB on llama3.1:8b", "vLLM's page size; bytes from the model's layer and head counts."],
     ["Run length", "1,800 simulated seconds (30 min)", "Long enough for each long client to get 10 or more requests."],
-    ["β, memory price", "0.0039 GPU-s per page-second", "Measurement 2 (medians). Swept 0 to 4×."],
+    ["β, memory price", "0.0039 per page-second", "A price calibrated on Measurement 2 (medians). Swept 0 to 4×; ⅛× is the fitted slope's own value."],
     ["T, gap threshold", "21.2 GPU-s = one long prefill", "The largest single jump a counter can take. Swept ¼ to 8×."],
     ["M, victim size", "64 pages = 10% of the pool", "Only requests above M can be preempted. Shorts (20) never are."],
     ["Swap cost", "44 ms per long request", "1.06 GB at 25 GB/s (PCIe). Laptop copy is 1 GB/s: about 1 s. Not measured."],
@@ -399,18 +411,22 @@ notes(s, (
 
 s = fig_slide("How to Read the Result Slides", os.path.join(RES, "fig_legend.png"), [
     ("One metric per slide, five bars, always these five colours in this order.", "The bullet under the chart says which two bars to compare."),
-    ("TTFT:", "time to first token, what a user waits before anything appears. Mean over the client's requests; a request still waiting at the end counts as waiting until the end."),
-    ("Jain's index:", "1.0 means every client got the same GPU time; 0.5 means a few clients got nearly all of it."),
-    ("Throughput:", "tokens processed per second, prompt and output, over all clients."),
+    ("TTFT:", "time to first token, stamped when the first output token leaves the first decode step. Mean over requests that got one; the label says how many were still waiting at the end."),
+    ("End-to-end:", "submission to last token. Shown next to TTFT, because a request can get its first token early and then be parked."),
+    ("Jain's index:", "1.0 means every client got the same GPU time; 0.5 means a few clients got nearly all of it. Throughput: tokens per second over all clients."),
 ], h=1.1, size=17)
 notes(s, (
     "Before the results, how to read them. One metric per slide, five bars, always the same five configurations in the same five "
     "colours: grey is the paper as published, blue is B.2 GPU time, green adds preemption, gold adds the memory term, red has both. "
     "The bullet under each chart says which two bars to compare.\n\n"
-    "Three metrics. TTFT, time to first token: what a user waits before anything appears, averaged over a client's requests, and a request still waiting when the run ends counts as having waited until the end, so starvation cannot hide. "
-    "Jain's index of the GPU time each client received: 1.0 means perfectly equal, 0.5 means a few clients got nearly everything. "
-    "Throughput: tokens per second over everyone. We also record the paper's own metric, the largest service gap between two busy "
-    "clients, under all three service definitions; those numbers are in the repo and in the report, and they tell the same story."
+    "Four metrics. TTFT, time to first token: what a user waits before anything appears. It is stamped when the first token actually "
+    "leaves, at the end of the first decode step, not at the end of the prefill; the difference matters once a request can be swapped "
+    "out between the two, and the first version of this talk got that wrong for one configuration. The mean is over requests that got "
+    "a first token, and the bar label says how many had not when the run ended, so starvation is visible without being averaged in. "
+    "End-to-end latency, submission to last token, sits next to it, because the first token and the last token turn out to tell "
+    "different stories. Jain's index of the GPU time each client received: 1.0 means perfectly equal, 0.5 means a few clients got "
+    "nearly everything. Throughput: tokens per second over everyone. We also record the paper's own metric, the largest service gap "
+    "over any interval in which two clients are both backlogged; those numbers are in the repo and in the report."
 ))
 
 # ═════════════════════════════ 3. RESULTS ═════════════════════════════
@@ -421,18 +437,18 @@ notes(s, (
     "and it came true."
 ))
 
-s = fig_slide("Finding 1: Tokens Give the Long Clients More Than Their Share", os.path.join(RES, "fig_f1_ttft_short.png"), [
-    ("Compare grey and blue:", "short clients' TTFT 10.6 s to 8.8 s when the counter charges measured GPU time instead of tokens."),
-    ("Why:", "flat tokens price a long request at 23 short ones; its GPU cost is 40. Two long clients out of eight got 38% of the GPU under tokens, 26% under B.2."),
-], h=3.7, lead="First the paper as published against its own Appendix B.2 idea, with measured costs.")
+s = fig_slide("Finding 1: Tokens Misprice Long Prompts; GPU Time Gives Each Client Its Share", os.path.join(RES, "fig_f1_ttft_short.png"), [
+    ("Compare grey and blue:", "short clients' TTFT 10.6 s to 8.8 s when the counter charges fitted GPU time instead of tokens."),
+    ("Why:", "flat tokens price a long request at 23 short ones; with a shared decode step its GPU cost is 38. Two long clients out of eight got 38% of the GPU under tokens, 26% under B.2."),
+], h=3.7, lead="First the paper as published against its own Appendix B.2 idea, with fitted costs.")
 notes(s, (
     "Finding one, the warm-up result. Grey is the paper as published, flat tokens. Blue is B.2, the counter charges fitted GPU seconds. "
     "Short clients' mean time to first token drops from 10.6 seconds to 8.8.\n\n"
-    "The reason is the ratio from the workload slide. In measured GPU time a long request costs 40 short ones; flat tokens say 23. "
-    "So under flat tokens the long client's counter grows too slowly and it is admitted too often. The two long clients, a quarter of "
-    "the clients, received 38 percent of the GPU under tokens and 26 percent under B.2, which is their fair share. Jain's index on GPU "
-    "time goes from 0.91 to 1.00. The long clients' own TTFT goes up, 119 to 151 seconds, because they now wait for their turn like "
-    "everyone else. The paper's own Appendix B.2 fixes this, and nobody had measured by how much on real hardware."
+    "The reason is the ratio from the workload slide. With a shared decode step a long request costs 38 short ones in GPU time; flat "
+    "tokens say 23. So under flat tokens the long client's counter grows too slowly and it is admitted too often. The two long clients, "
+    "a quarter of the clients, received 38 percent of the GPU under tokens and 26 percent under B.2, which is their fair share. Jain's "
+    "index on GPU time goes from 0.91 to 1.00. The long clients' own TTFT goes up, 120 to 162 seconds, because they now wait for their "
+    "turn like everyone else. The paper's own Appendix B.2 fixes this. The next-but-one slide says what this result depends on."
 ))
 
 s = fig_slide("Finding 1, Continued: Throughput Goes Up Too", os.path.join(RES, "fig_f1_throughput.png"), [
@@ -444,108 +460,145 @@ notes(s, (
     "green, gold and red bars are the next findings."
 ))
 
-s = fig_slide("Finding 2: Preemption Changes When, Not How Much", os.path.join(RES, "fig_f2_ttft_long.png"), [
-    ("Compare blue and green:", "the long clients' TTFT falls from 151 s to 73 s, and the short clients' from 8.8 s to 6.4 s (two slides back)."),
+s = fig_slide("Finding 1 Depends on How the GPU Batches; Findings 2 and 3 Do Not", os.path.join(RES, "fig_batching.png"), [
+    ("Solid bars: the main results,", "where a decode step's fixed cost is shared by the batch, as on a server GPU and in the paper's Appendix B.2."),
+    ("Hatched: every sequence pays the fixed cost.", "Then tokens under-serve long prompts (19%) instead of over-serving them (38%). B.2 gives 26% either way, and the memory term's effect is the same."),
+], h=3.4, size=16, lead="The one assumption no measurement of ours supports, and the laptop contradicts.")
+notes(s, (
+    "This slide is here because of the review. Finding one's direction, that tokens over-serve long prompts, rests on the simulator's "
+    "batching model: the 20.7 millisecond fixed cost of a decode step is paid once per batch and shared. That is how a server GPU "
+    "behaves and it is the convention of the paper's own Appendix B.2, but we never measured it, and Measurement 2 says the laptop "
+    "batches worse than that: two sequences cost three times one.\n\n"
+    "So the same grid was rerun with the opposite assumption, every sequence pays the full fixed cost. Hatched bars. Under flat tokens "
+    "the long clients now get 19 percent of the GPU instead of 38: tokens under-serve them, because a long request is only 15 short "
+    "ones in GPU time and tokens say 23. Finding one's sign flips.\n\n"
+    "What does not change: B.2 gives the long clients 26 percent, their fair quarter, under both models, which is the real point of "
+    "finding one. Preemption leaves the share where it is under both. The memory term takes it to 12 to 15 percent under both. So the "
+    "honest statement is: tokens misprice long prompts, in a direction that depends on the hardware; a profiled GPU-time counter gives "
+    "the right share regardless."
+))
+
+s = fig_slide("Finding 2: Preemption Serves the First Token Sooner, Not the Last", os.path.join(RES, "fig_f2_ttft_long.png"), [
+    ("Compare blue and green:", "the long clients' TTFT falls from 162 s to 74 s, and the short clients' from 8.8 s to 6.5 s (three slides back)."),
     ("Cost:", "13 preemptions in 30 minutes, 1.1 s of swapping in total. Throughput 466 to 463. Long requests finished 20 to 19."),
 ], h=3.7, lead="Now add the Appendix C.3 rule: when the gap is above T and a long request blocks a smaller client, swap it out.")
 notes(s, (
-    "Finding two, the one to remember. Green is B.2 plus the C.3 preemption rule with swap. Look at what did not change first: "
-    "Jain's index on GPU time stays at 1.00, the long clients still get 26 percent of the GPU, they finish 19 requests instead of 20, "
-    "and throughput is 463 against 466. Preemption did not move the shares at all.\n\n"
-    "What changed is waiting. The long clients' mean time to first token falls from 151 seconds to 73. The short clients' from 8.8 to "
-    "6.4. Both sides wait less, for the same amount of service. That is the distinction from the paper talk: VTC bounds how much each "
-    "client gets, not when it gets it. Preemption fixes the when.\n\n"
+    "Finding two. Green is B.2 plus the C.3 preemption rule with swap. Look at what did not change first: Jain's index on GPU time "
+    "stays at 1.00, the long clients still get 26 percent of the GPU, they finish 19 requests instead of 20, and throughput is 463 "
+    "against 466. Preemption did not move the shares at all.\n\n"
+    "What changed is the first token. The long clients' mean time to first token falls from 162 seconds to 74. The short clients' from "
+    "8.8 to 6.5. That is the distinction from the paper talk: VTC bounds how much each client gets, not when it gets it. Preemption "
+    "moves the when. The next slide says how far that goes, and it is less far than the first version of this talk claimed.\n\n"
     "The cost: thirteen preemptions in thirty minutes, 1.1 seconds of swapping in total. At the laptop's copy speed it would be "
     "about 30 seconds, under two percent. Still cheap."
 ))
 
-s = fig_slide("Finding 2, Continued: The Shares Did Not Move", os.path.join(RES, "fig_f2_jain_gpu.png"), [
-    ("Compare blue and green:", "Jain's index on GPU time 1.00 and 1.00. Long requests finished 20 and 19. Throughput 466 and 463."),
-    ("So preemption is not a transfer from long clients to short ones.", "It is the same service, delivered with less waiting on both sides."),
-], h=3.7)
+s = fig_slide("Finding 2, Continued: Completion Time Does Not Move", os.path.join(RES, "fig_f2_e2e_long.png"), [
+    ("Compare blue and green:", "the long clients' end-to-end latency is 176 s without preemption and 181 s with it. Short clients: 10.3 s and 10.3 s."),
+    ("So a long request gets in 90 s sooner, is parked for 93 s on average, and finishes when it would have.", "Same shares (Jain 1.00 and 1.00), same work, first token earlier, last token unchanged."),
+], h=3.7, size=16)
 notes(s, (
-    "The same comparison on the share. Jain's index on GPU time is 1.00 with and without preemption: with the B.2 counter, VTC already "
-    "gives each of the eight clients an equal share of GPU time over thirty minutes. Preemption does not take anything from the long "
-    "clients, they finish 19 requests instead of 20 and that is within one request of noise. It only changes the order in which the "
-    "same work is done. If someone asks why preemption is fair: because it does not change who gets how much."
+    "The same comparison on the last token instead of the first. End-to-end latency, submission to the final token: the long clients' "
+    "mean is 176 seconds without preemption and 181 with it. The short clients' is 10.3 seconds either way; their first token comes "
+    "sooner and their remaining tokens come slower, because they get stalled by the swapped-in long request's return.\n\n"
+    "So this is what preemption does here: a long request is admitted 90 seconds sooner, produces a few tokens, is swapped out when a "
+    "short client is blocked, sits on the CPU for 93 seconds on average, twelve of the nineteen were suspended at least once, and "
+    "finishes at about the same time it would have anyway. The first version of this talk said 'both sides wait less'. That is true "
+    "of the first token and false of the whole answer, and the review caught it. The honest sentence: preemption re-orders the same "
+    "work so that everyone sees a first token sooner, without changing who gets how much or when they are done.\n\n"
+    "Jain's index on GPU time is 1.00 with and without preemption: with the B.2 counter, VTC already gives each of the eight clients "
+    "an equal share over thirty minutes, and preemption takes nothing from anyone. If someone asks why preemption is fair: because "
+    "it does not change who gets how much."
 ))
 
-s = fig_slide("Why: Without Preemption, Long Requests Come in Pairs", os.path.join(RES, "fig_timeline.png"), [
-    ("Top, no preemption:", "the two long clients reach the smallest counter together, so two 30-second long episodes run back to back while the short clients wait."),
-    ("Bottom, with preemption:", "a long request that blocks a smaller client is swapped out, the shorts run, and it comes back. Same total red, spread out."),
-], h=4.2)
+s = fig_slide("Why: Preemption Frees 528 Pages While the Long Clients Are Ahead", os.path.join(RES, "fig_timeline.png"), [
+    ("Top, no preemption:", "a long request holds 528 of 640 pages for 30 s; five short requests fit beside it, the rest wait. The two long clients run back to back."),
+    ("Bottom, with preemption:", "when the gap passes T and a short request cannot fit, the long request is swapped out, twelve shorts run, and it comes back. Same total red, spread out."),
+], h=4.0, size=16)
 notes(s, (
     "The mechanism over ten minutes. Red is pages held by the long clients, green by the short clients, dashed line is the pool.\n\n"
-    "Top, B.2 without preemption. The two long clients have the same counter, so they reach the minimum together and their requests "
-    "run back to back: two long episodes of about thirty seconds each, every 150 seconds or so. During each pair the short clients "
-    "are stuck: the second long client has the smallest counter, its request does not fit, and VTC's admission stops at the first "
-    "request that does not fit. Between the pairs the shorts have the pool to themselves.\n\n"
-    "Bottom, with preemption. When a short client is blocked and the gap is above T, the running long request is swapped out, the "
-    "shorts run, and the long request comes back later with its KV restored in 44 milliseconds. The same amount of red, spread more "
-    "evenly, which is why both sides wait less.\n\n"
-    "If asked: yes, skipping the blocked request and admitting shorts anyway would help the shorts too. That is a different scheduler, "
-    "not VTC; we kept VTC's rule so the comparison is to the paper. It is the first follow-up on the last slide."
+    "Top, B.2 without preemption. A running long request holds 528 of the 640 pages. One long plus five short requests fill the pool, "
+    "so the sixth short client's requests, and the second long request, wait for space. The two long clients have the same counter, so "
+    "they reach the minimum together and their requests run back to back: two episodes of about thirty seconds each. Between the "
+    "pairs the shorts have the pool to themselves.\n\n"
+    "Bottom, with preemption. When a short client is blocked and the gap is above T, the running long request is swapped out, all "
+    "twelve short requests run, and the long request comes back later with its KV restored in 44 milliseconds. The same amount of "
+    "red, spread more evenly, which is why the first tokens come sooner.\n\n"
+    "What it is not, and the first version of this talk said it was: a head-of-line effect. VTC stops admitting at the first request "
+    "that does not fit, and we checked a variant that skips a blocked request and keeps admitting. It changes nothing, because what "
+    "binds is pool space, not the order of the queue: with 528 plus 100 pages in use there are 12 free, and a short request needs 20. "
+    "Preemption helps by freeing pages, not by reordering the queue."
 ))
 
 s = fig_slide("Finding 3: The Memory Term Works, and It Is a Policy Knob", os.path.join(RES, "fig_beta_jain.png"), [
     ("As β grows,", "fairness in memory-time rises from 0.67 to 0.98 and fairness in GPU time falls from 1.00 to 0.91. The long clients go from 20 requests to 8."),
-    ("Measured β makes a long request's memory cost the others about twice its own compute,", "so charging it roughly triples its price."),
-], h=3.6, size=16, lead="Idea 1 from the proposal: charge β per page per second held, with β measured on this laptop.")
+    ("At the calibrated β a long request pays 57 GPU-s of memory charge on top of 23 GPU-s of compute, ×3.5;", "a short one 0.3 on top of 0.6, +55%. The trade is monotone from ⅛× to 4×."),
+], h=3.6, size=16, lead="Idea 1 from the proposal: charge β per page per second held, with β calibrated on this laptop.")
 notes(s, (
     "Finding three, idea one from the proposal, the memory term alone. Blue is Jain's index on GPU time received, gold is Jain's "
     "index on memory-time, page-seconds. At beta zero this is plain B.2: GPU time equal, memory-time very unequal, because a long "
     "request holds 528 pages for thirty seconds and a short one 20 pages for two.\n\n"
     "As beta grows, the gold line rises and the blue line falls. At the measured beta, memory-time fairness is 0.93 and GPU-time "
     "fairness 0.94; the long clients finish 11 requests in thirty minutes instead of 20, and their share of the GPU drops from 26 to "
-    "15 percent. Short clients' TTFT falls from 8.8 to 7.2 seconds; the long clients' rises from 151 to 266.\n\n"
+    "15 percent. Short clients' TTFT falls from 8.8 to 7.2 seconds; the long clients' rises from 162 to 287.\n\n"
     "This is what the proposal predicted in its last sentence: charging for memory makes the token gap worse and the memory gap "
-    "better, and which scheduler looks fair depends on what you count as service. The measured beta makes a long request's memory "
-    "cost the other clients about 60 GPU-seconds, twice its own 28 seconds of compute, so the charge roughly triples a long request's "
-    "price. Beta is a policy knob: how much a client should pay for holding the pool. We measured one value of it; an operator would "
-    "choose another."
+    "better, and which scheduler looks fair depends on what you count as service. In the simulator a long request pays 57 GPU-seconds "
+    "of memory charge on top of 23 of compute, three and a half times its price; a short one pays 0.3 on top of 0.6, about half "
+    "again. The trade is monotone at every point of the sweep, including one eighth, which is the value the fitted decode slope alone "
+    "would give. Beta is a policy knob: how much a client should pay for holding the pool. We calibrated one value of it on one "
+    "laptop; an operator would choose another."
 ))
 
 s = fig_slide("Finding 3, Continued: What the Long Clients Give Up", os.path.join(RES, "fig_f3_finished_long.png"), [
-    ("Compare blue and gold:", "long requests finished in 30 minutes, 20 to 11. Their mean wait for a first token, 151 s to 266 s."),
-    ("With preemption as well (red):", "8 long requests, short TTFT 5.6 s, long TTFT 71 s. The most short-friendly setting, and the harshest on the long clients."),
+    ("Compare blue and gold:", "long requests finished in 30 minutes, 20 to 11. Their mean wait for a first token, 162 s to 287 s; end-to-end 176 s to 301 s."),
+    ("With preemption as well (red):", "8 long requests, short TTFT 5.7 s. Long TTFT 264 s and end-to-end 371 s: the long request is admitted, swapped out before its first token, and parked for 4.7 minutes."),
 ], h=3.6, size=16)
 notes(s, (
     "The price, on this chart. Blue, B.2: the long clients finish 20 requests in thirty minutes. Gold, with the memory term: 11. "
-    "Their mean wait for a first token goes from 151 to 266 seconds, and that figure counts a request still waiting at the end of the "
-    "run as having waited until the end, so it is not hiding anything.\n\n"
-    "Red, memory term plus preemption: 8 long requests, short clients' TTFT 5.6 seconds, long clients' TTFT 71 seconds. The most "
-    "short-friendly configuration of the five, and the harshest on the long clients. Whether that is what an operator wants is a "
-    "policy question; the simulator just makes the trade visible."
+    "Their mean wait for a first token goes from 162 to 287 seconds, end-to-end from 176 to 301.\n\n"
+    "Red, memory term plus preemption: 8 long requests, short clients' TTFT 5.7 seconds. The most short-friendly configuration of the "
+    "five, and the harshest on the long clients, in a way the first version of this talk missed. A long request is admitted, charged "
+    "its 21-second prefill plus 44 GPU-seconds of memory charge for holding 528 pages during that prefill, a jump of 65 against a "
+    "threshold of 21. The next iteration a short request does not fit, the gap exceeds T, and the long request is swapped out "
+    "with zero tokens produced. Nine of the eighteen preemptions are like that. It then sits on the CPU for 283 seconds on average, "
+    "and its first token comes at 264 seconds, not the 71 the old TTFT definition reported, because the old definition stamped the "
+    "end of the prefill. End-to-end is 371 seconds, 70 worse than without preemption. So in this configuration preemption is a "
+    "regression for the long clients, and the fix is a line in the rule: do not preempt a request admitted in the previous iteration. "
+    "That is the first follow-up. Whether the trade is what an operator wants is a policy question; the simulator makes it visible."
 ))
 
-s = fig_slide("Finding 4: Swap, Not Recompute, With T Above One Prefill", os.path.join(RES, "fig_T_throughput.png"), [
+s = fig_slide("Finding 4: Recompute Thrashes Below Two Prefills; Swap Does Not", os.path.join(RES, "fig_T_throughput.png"), [
     ("Green, swap:", "fires at every T up to 4 prefills; throughput stays within 2% of no preemption; at T = ¼ it fires 70 times and costs 6 s of 1,800."),
-    ("Red, recompute:", "at T ≤ 2 prefills the long request is dropped right after each 21 s prefill and never finishes: zero long requests, 297 s of GPU wasted."),
-], h=3.7, lead="Two ways to preempt: swap the KV out (44 ms) or drop it and recompute (21 s). Sweep the threshold T.")
+    ("Red, recompute:", "at T ≤ 2 prefills the long request is dropped right after each 21 s prefill, its recompute is charged to it, and it never finishes: zero long requests, 297 s of GPU wasted."),
+], h=3.7, lead="Two ways to preempt: swap the KV out (44 ms, computed) or drop it and recompute (21 s). Sweep the threshold T.")
 notes(s, (
     "Finding four, the sensitivity to the threshold T, in units of one long prefill, 21 GPU-seconds. Green is swap, red is recompute, "
-    "dashed is no preemption.\n\n"
+    "dashed is no preemption. This is the memory-term-plus-preemption configuration.\n\n"
     "Swap: the rule fires at every T up to four prefills and throughput stays within two percent of the no-preemption line. "
     "At a quarter prefill it fires 70 times in thirty minutes and costs 6 seconds of swapping; at one prefill 18 times and 1.5 seconds; "
-    "at eight prefills it never fires. The long clients' TTFT is 36 to 100 seconds across that range against 266 without preemption.\n\n"
+    "at eight prefills it never fires. Throughput is the point here. For the long clients' latency the previous slide applies: at "
+    "T up to two prefills the long request is swapped out right after admission, so its first token still comes at 260 to 340 "
+    "seconds; only at four prefills, where the rule waits for a real gap, does it come at 89.\n\n"
     "Recompute: up to two prefills it thrashes. The long request is admitted, pays 21 seconds of prefill, its counter jumps by 21 plus "
-    "the memory charge, that exceeds T, a short client is blocked, so it is dropped and has to prefill again next time. It never "
-    "finishes: zero long requests in thirty minutes, 297 seconds of GPU wasted on prefills that were thrown away.\n\n"
-    "Two conclusions. The preemption mechanism must be swap, which vLLM supports. And T must be above the largest single charge a "
-    "counter can take, which is the same quantity Theorem 4.4's bound is built from, 2 times the max cost.\n\n"
+    "the memory charge, that exceeds T, a short client is blocked, so it is dropped and has to prefill again next time, and that "
+    "recompute is charged to its own counter, which keeps it the maximum and the next victim. It never finishes: zero long requests in "
+    "thirty minutes, 297 seconds of GPU wasted on prefills that were thrown away.\n\n"
+    "Two conclusions. With recompute, T must be above the largest single charge a counter can take, which is the same quantity "
+    "Theorem 4.4's bound is built from; swap works at any T we tried. And the swap cost is computed from bytes and bandwidth, not "
+    "measured: at the laptop's 1 GB per second it would be 20 seconds of swapping per half hour instead of 1, and the result holds.\n\n"
     "Who pays for the preemption, the third question from the proposal: charging the preempted client, the admitted one, or nobody "
-    "gives short TTFT 5.6, 6.1 and 5.4 seconds, long TTFT 71, 60 and 58. A swap costs 44 milliseconds against counters measured in "
-    "tens of seconds, so the choice barely registers."
+    "gives short TTFT 5.7, 6.2 and 5.4 seconds. A swap costs 44 milliseconds against counters measured in tens of seconds, so the "
+    "choice barely registers."
 ))
 
 s = fig_slide("Control: With No Memory Pressure, VTC Never Decides", os.path.join(RES, "fig_pool_ttft.png"), [
-    ("Right of the second line", "both long requests fit, nothing is ever queued, all configurations are identical, and the long clients take 57% of the GPU: short TTFT 16.8 s."),
+    ("Right of the second line", "both long requests fit, nothing is ever queued, all configurations are identical, and the long clients take 62% of the GPU (Jain 0.57): short TTFT 16.5 s."),
     ("Left of it,", "the pool forces a choice, VTC's counter does its job, and preemption keeps the short clients at 6 to 8 s."),
 ], h=3.7, lead="Everything so far used a pool that holds one long request. What if the pool is bigger?")
 notes(s, (
     "The control, and it surprised me. Sweep the pool from 9K to 24K tokens. Right of the second grey line both long requests fit "
     "together, so nothing is ever queued, the counter never has to choose, all configurations give the same schedule, and the batch "
-    "itself decides who gets the GPU: the two long clients take 57 percent of it, Jain 0.57, and the short clients wait 16.8 seconds "
+    "itself decides who gets the GPU: the two long clients take 62 percent of it, Jain 0.57, and the short clients wait 16.5 seconds "
     "for a first token, worse than at any smaller pool.\n\n"
     "Left of the line the pool forces a choice, VTC's counter does its job, GPU shares are equal, and preemption keeps the short "
     "clients at 6 to 8 seconds where plain B.2 sits at 9 to 12.\n\n"
@@ -558,58 +611,70 @@ s = divider("4.  What We Learned", "Four sentences, then which of them to believ
 notes(s, "Closing section, three slides. Leave five minutes for questions.")
 
 s = text_slide("Summary", [
-    ("1. Charge GPU time, not tokens.", "Tokens give two long clients 38% of the GPU; measured GPU time gives them their 26%. Short TTFT 10.6 to 8.8 s."),
-    ("2. Preemption with swap changes when, not how much.", "Same shares, same throughput, long TTFT 151 to 73 s, short 8.8 to 6.4 s, for 1 s of swapping per 30 min."),
-    ("3. The memory term is a policy knob, and it works as proposed.", "It moves GPU time from long clients to short ones; fairness in GPU time and in memory-time pull apart."),
-    ("4. Swap, and keep T above the largest single charge.", "Below it, recompute throws away every long prefill. Same quantity as Theorem 4.4's bound."),
-], size=18, gap=14)
+    ("1. Charge profiled GPU time, not tokens.", "Tokens misprice long prompts, which way depends on how the GPU batches (38% or 19% of the GPU for two clients of eight); GPU time gives them 26% either way."),
+    ("2. Preemption with swap moves the first token, not the last.", "Same shares, throughput and completion time; long TTFT 162 to 74 s, short 8.8 to 6.5 s, for 1 s of swapping per 30 min."),
+    ("3. The memory term is a policy knob, and it works as proposed.", "It moves GPU time from long clients to short ones; the two definitions of fair pull apart. With preemption as written it parks long requests after prefill."),
+    ("4. With recompute, keep T above the largest single charge.", "Below it every long prefill is thrown away; same quantity as Theorem 4.4's bound. Swap works at any T tried."),
+], size=17, gap=12)
 notes(s, (
-    "Summary, four sentences. One: charge GPU time, tokens over-serve long prompts. Two: preempt with swap; it changes when clients "
-    "are served, not how much, and it is nearly free. Three: the memory term does what the proposal said; it is a knob that moves GPU "
-    "time from long clients to short ones, and the two definitions of fair disagree about it. Four: swap, and keep the threshold above "
-    "the largest single counter step.\n\n"
-    "If I have to cut one, cut four. If I have to keep one, keep two."
+    "Summary, four sentences. One: charge profiled GPU time; tokens misprice long prompts, and which way depends on the hardware. "
+    "Two: preempt with swap; it brings the first token forward for everyone, changes neither shares nor completion time, and is nearly "
+    "free. Three: the memory term does what the proposal said; it is a knob that moves GPU time from long clients to short ones, the "
+    "two definitions of fair disagree about it, and combined with preemption as written it parks long requests. Four: with recompute, "
+    "keep the threshold above the largest single counter step.\n\n"
+    "If I have to cut one, cut four. If I have to keep one, keep three: it is the proposal's own prediction and it survived every "
+    "variant the review tried."
 ))
 
 s = table_slide("Which of These to Believe, and Why", ["Finding", "Rests on", "Confidence"], [
-    ["1. GPU time beats tokens", "Measured costs, plus the assumption that a decode step is shared by the batch (true on a server GPU, less so on this laptop).", "Medium. Direction is right; the 23-vs-40 ratio would shrink on hardware that batches worse."],
-    ["2. Preemption changes when, not how much", "The C.3 rule in simulation; swap cost computed from bytes and bandwidth; VTC's head-of-line admission kept.", "High. Holds at every T and pool size tried, shares never move, and the swap cost would have to be 100× larger to matter."],
-    ["3. Memory term is a knob", "β measured on the laptop with medians; the trade shows at every β.", "High for the direction, medium for the size: β is a price an operator would set differently."],
-    ["4. Recompute thrashes below T", "Counter charged at admission, so one prefill is one 21 s jump.", "High. Follows from how VTC charges; matches Theorem 4.4's constant."],
-    ["Control: no pressure, long clients dominate", "Work-conserving admission with a pool that fits everything.", "High. It is the definition of work-conserving; worth saying out loud."],
-], [3.0, 5.0, 3.9], size=14)
+    ["1. Tokens misprice long prompts; GPU time gives the right share", "Fitted costs, plus a batching model we did not measure. The sign of the token error flips between the two models; B.2's 26% does not.", "Low for the direction of the token error; high that profiled GPU time gives each client its share."],
+    ["2. Preemption moves the first token, not the last", "The C.3 rule in simulation; swap cost computed from bytes and bandwidth. Random request lengths shrink the TTFT gain (100 → 79 to 96 s over three seeds).", "High for first-token latency and for unchanged shares and completion; the size depends on fixed lengths."],
+    ["3. Memory term is a knob", "β is a price calibrated on the laptop; the trade is monotone from ⅛× to 4×, under both batching models, equal concurrency and random lengths.", "High for the direction, medium for the size: an operator would set β differently."],
+    ["4. Recompute thrashes below T", "Counter charged at admission, so one prefill is one 21 s jump; recompute charged to the victim.", "High for recompute. Swap works at every T tried, so 'must use swap' was too strong."],
+    ["Control: no pressure, long clients dominate", "Work-conserving admission with a pool that fits everything.", "High. It is the definition of work-conserving; worth saying out loud. 62%, not the 57% in the first version."],
+], [3.0, 5.0, 3.9], size=13)
 notes(s, (
     "This slide is the answer to the question I would ask: which of these are real? Three columns: what each finding rests on, and "
-    "how much I trust it.\n\n"
-    "One rests on measured costs plus one assumption, that a decode step is shared across the batch, the way a server GPU behaves. "
-    "Measurement 2 showed the laptop batches worse than that. Direction right, exact ratio would shrink. Medium.\n\n"
-    "Two is the one I trust most: it holds at every threshold and every pool size we tried, the shares never move, and the swap cost "
-    "would have to be a hundred times larger to matter. High.\n\n"
-    "Three: the direction is high, the trade appears at every beta. The size is medium, because beta is a price: we measured one "
-    "value on one laptop, an operator would set it to taste.\n\n"
-    "Four: high, it follows from charging the prefill at admission.\n\n"
-    "And one thing to say before anyone asks: the first version of these results was wrong. A bookkeeping bug in how the simulator "
-    "resubmitted requests made VTC's counter lift fire on clients that were never idle, which quietly handed the long clients extra "
-    "service and hid the memory term's effect. It was found on November 27 by asking why the memory term did nothing, and every number "
-    "in this talk is from after the fix. The sanity checks now include a test for it."
+    "how much I trust it. An independent review on November 28 read the code, the raw data and the paper and reran the grid under "
+    "other assumptions; this column is the result.\n\n"
+    "One rests on fitted costs plus the batching model, and the batching model decides the sign of the token error. Low confidence "
+    "that tokens over-serve long prompts on a given machine; high confidence that a profiled GPU-time counter gives each client its "
+    "share, because it does under both models.\n\n"
+    "Two: high that the first token comes sooner and that shares and completion time do not move. The size of the TTFT gain is partly "
+    "an artifact of fixed request lengths, which make the twelve short requests finish in lockstep; with random lengths over three "
+    "seeds the long clients' gain shrinks and the short clients' disappears.\n\n"
+    "Three: the direction is high, the trade appears at every beta and under every variant tried. The size is medium, because beta is "
+    "a price: we calibrated one value on one laptop, an operator would set it to taste.\n\n"
+    "Four: high for recompute, it follows from charging the prefill at admission and the recompute to the victim. Swap did not fail at "
+    "any threshold, so the first version's 'must use swap' was too strong.\n\n"
+    "And two things to say before anyone asks. The November 26 results had a bookkeeping bug: the simulator resubmitted requests one "
+    "iteration late, VTC's lift fired on clients that were never idle, and that hid the memory term. Found November 27. Then the "
+    "November 28 review found that the first version of this talk over-read three results: 'wait less' was first-token only, the "
+    "combined mode's 71-second TTFT was really 264 because the old definition stamped the prefill, and the 'why' slide blamed queue "
+    "order when pool space is what binds. Every number here is from after both corrections."
 ))
 
 s = text_slide("Limits, and What Comes Next", [
-    ("Simulated scheduler, measured costs.", "Prefill, decode, and interference are from Ollama. Swap time is bytes over bandwidth. The scheduler, pool and counters are ours."),
-    ("One model, one laptop, prompts up to 8K.", "Server GPUs prefill faster and batch better, so the ratios shift. The mechanisms, counters that only act under pressure and head-of-line blocking, do not."),
-    ("VTC's head-of-line rule kept on purpose.", "A scheduler that skips a blocked request is a ten-line change and the first follow-up."),
+    ("Simulated scheduler, measured costs.", "Prefill, decode and interference are from Ollama, on 5 to 30 output tokens per call. Swap time is bytes over bandwidth. Scheduler, pool and counters are ours."),
+    ("One model, one laptop, prompts up to 8K, one batching assumption.", "Server GPUs batch better, so the ratios shift and finding 1's sign with them. B.2's shares and the memory term's trade do not."),
+    ("Two declared choices.", "Closed-loop clients are never lifted; a running request counts as backlogged. Fixed lengths make the short clients finish in lockstep, which flatters finding 2."),
     "",
-    ("Next:", "the skip-if-blocked variant, a second model, and the report (December 15)."),
-], size=18, gap=12)
+    ("Next:", "do not preempt a request admitted in the previous iteration; random lengths as the main workload; a second model; the report (December 15)."),
+], size=16, gap=11)
 notes(s, (
-    "Limits first, before anyone else lists them. The scheduler is simulated; prefill, decode, interference, and KV sizes are measured. "
-    "Swap time is bytes over bandwidth. One model, one laptop, prompts up to 8K; on a server GPU prefill is ten times faster and "
-    "batching is nearly free, so the ratios shift, but the mechanisms do not. We kept VTC's admission rule because it is the paper's "
-    "algorithm; a skip-if-blocked variant is a ten-line change and the obvious next experiment.\n\n"
+    "Limits first, before anyone else lists them. The scheduler is simulated; prefill, decode, interference, and KV sizes are measured, "
+    "on calls that produced 5 to 30 output tokens, not the 64 allowed. Swap time is bytes over bandwidth. One model, one laptop, "
+    "prompts up to 8K; on a server GPU prefill is ten times faster and batching is nearly free, so the ratios shift, and finding 1's "
+    "sign depends on exactly that. Two modelling choices are ours and declared: closed-loop clients are never lifted, and a client with "
+    "a running request counts as backlogged. Fixed request lengths make the short clients finish in lockstep, which flatters finding 2.\n\n"
+    "Next: one line in the preemption rule, do not preempt a request admitted in the previous iteration, which removes the zero-token "
+    "preemptions and the parking in the combined mode; random lengths as the main workload; a second model; and the report.\n\n"
     "Then questions. The numbers to have ready: 2.5 ms per prompt token; 20.7 ms per output step plus 0.63 per 1K held; a long "
-    "request is 40 short ones in GPU time and 23 in tokens; 128 KB per token; 528 pages per long request; 640-page pool; 44 ms swap, "
-    "21 s recompute; short TTFT 10.6, 8.8, 6.4, 7.2, 5.6; long TTFT 119, 151, 73, 266, 71; long requests in 30 minutes 26, 20, 19, 11, 8; "
-    "Jain on GPU time 0.91, 1.00, 1.00, 0.94, 0.93; a short request next to a long one, 0.9 to 15 seconds; beta 0.0039."
+    "request is 38 short ones in GPU time with a shared step, 15 without, and 23 in tokens; 128 KB per token; 528 pages per long "
+    "request; 640-page pool; 44 ms swap, 21 s recompute; short TTFT 10.6, 8.8, 6.5, 7.2, 5.7; long TTFT 120, 162, 74, 287, 264; "
+    "long end-to-end 130, 176, 181, 301, 371; long requests in 30 minutes 26, 20, 19, 11, 8; long GPU share 38, 26, 26, 15, 13 "
+    "percent; Jain on GPU time 0.91, 1.00, 1.00, 0.94, 0.93; a short request next to a long one, 0.9 to 15 seconds; beta 0.0039; "
+    "pool that fits both long requests, 62 percent."
 ))
 
 prs.save(OUT)

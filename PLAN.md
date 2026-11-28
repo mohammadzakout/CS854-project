@@ -31,9 +31,11 @@ experiments had run. What differs from the plan, and the results, in one place:
 - **T defaults to one long prefill** (21 GPU-seconds), not two; at two it never fires in 300 s.
 - **Measurements** (`results/profile.csv`, `results/cost.json`): prefill 2.5 ms per prompt token, linear;
   decode 20.7 ms per output token plus 0.63 ms per 1K tokens held. In a batch the 20.7 ms is shared, so
-  the prompt is the expensive part: in the simulator a long request costs the GPU 28 s and a short one
-  0.7 s (ratio 40), while flat tokens price them at 8,704 and 384 (ratio 23). Flat tokens under-charge
-  long requests by almost half, which is why B.2 helps the short clients.
+  the prompt is the expensive part: in the simulator, in a batch of twelve, a long request costs the GPU 23 s
+  and a short one 0.6 s (ratio 38), while flat tokens price them at 8,704 and 384 (ratio 23). Under that
+  batching model flat tokens under-charge long requests by almost half, which is why B.2 helps the short
+  clients. (November 28: if every sequence pays the fixed decode cost the ratio is 15 and the sign flips;
+  the measurements produced 5 to 30 output tokens per call, not 64, which changes no fitted number.)
 
 **Correction, November 27.** The first results (the evening of November 26) were wrong. Closed-loop clients
 resubmitted at the start of the next iteration, so clients that finished in the same iteration all looked
@@ -42,23 +44,34 @@ clients extra service and hid the memory term's effect. Fixed (`retire()` resubm
 2b covers it), runs lengthened to 30 simulated minutes, and TTFT now counts a request still waiting at the
 end as having waited until the end.
 
+**Correction, November 28.** An independent review of the code, the raw data and the paper (`AUDIT.md`) found
+the simulator correct and three sentences of the talk wrong. TTFT is now stamped at the first decode step and
+unserved requests are counted rather than averaged in; end-to-end latency and time suspended are reported;
+the service gap is computed over intervals as Theorem 4.4 states it; the bursty workload now actually idles
+the long clients; the sanity checks were rewritten (21); the interference script records output token
+counts. The numbers below are from after this.
+
 Results on the mixed workload, 30 minutes (`results/runs.csv`):
 
-| Configuration | Short TTFT | Long TTFT | Throughput | Jain (GPU time) | Jain (memory-time) | Long requests | Preemptions |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| VTC tokens | 10.6 s | 119 s | 440 tok/s | 0.91 | 0.55 | 26 | 0 |
-| B.2 GPU time | 8.8 s | 151 s | 466 tok/s | 1.00 | 0.67 | 20 | 0 |
-| B.2 + preempt (swap) | 6.4 s | 73 s | 463 tok/s | 1.00 | 0.68 | 19 | 13 (1.1 s) |
-| B.2 + memory term | 7.2 s | 266 s | 492 tok/s | 0.94 | 0.93 | 11 | 0 |
-| B.2 + both | 5.6 s | 71 s | 492 tok/s | 0.93 | 0.95 | 8 | 18 (1.6 s) |
+| Configuration | Short TTFT | Long TTFT (still waiting) | Long end-to-end | Throughput | Jain (GPU time) | Jain (memory-time) | Long requests | Preemptions |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VTC tokens | 10.6 s | 120 s (2) | 130 s | 440 tok/s | 0.91 | 0.55 | 26 | 0 |
+| B.2 GPU time | 8.8 s | 162 s (2) | 176 s | 466 tok/s | 1.00 | 0.67 | 20 | 0 |
+| B.2 + preempt (swap) | 6.5 s | 74 s (1) | 181 s | 463 tok/s | 1.00 | 0.68 | 19 | 13 (1.1 s) |
+| B.2 + memory term | 7.2 s | 287 s (2) | 301 s | 492 tok/s | 0.94 | 0.93 | 11 | 0 |
+| B.2 + both | 5.7 s | 264 s (1) | 371 s | 492 tok/s | 0.93 | 0.95 | 8 | 18 (1.6 s) |
 
-Four findings and a control: tokens give the two long clients 38% of the GPU, B.2 gives them their 26%;
-preemption with swap changes when clients are served (long TTFT 151 → 73 s, short 8.8 → 6.4 s), not how much
-(same shares, same throughput), for 1 s of swapping per 30 minutes; the memory term works as the proposal
-predicted and is a policy knob (long requests 20 → 11, memory-time fairness 0.67 → 0.93, GPU-time fairness
-1.00 → 0.94); swap, not recompute, with T above one prefill (recompute at T ≤ 2 prefills: zero long requests,
-297 s wasted); and with a pool that fits everything VTC never decides and the long clients take 57% of the
-GPU. The deck with speaker notes is `slides/project-talk.key` (and `.pptx`, `.pdf`), study notes in
+Four findings and a control, as corrected: tokens misprice long prompts in a direction that depends on the
+batching model (38% of the GPU for the two long clients with a shared decode step, 19% with an additive one),
+while B.2 gives them their 26% either way; preemption with swap brings the first token forward (long TTFT
+162 → 74 s, short 8.8 → 6.5 s) without changing shares, throughput or completion time (long end-to-end
+176 → 181 s; the long requests are suspended 93 s on average), for 1 s of swapping per 30 minutes; the memory
+term works as the proposal predicted and is a policy knob (long requests 20 → 11, memory-time fairness
+0.67 → 0.93, GPU-time fairness 1.00 → 0.94), but combined with preemption as written it swaps long requests
+out right after their prefill and parks them for 283 s (long TTFT 264 s, end-to-end 371 s); recompute
+charged to the victim thrashes at T ≤ 2 prefills (zero long requests, 297 s wasted) while swap works at
+every T tried; and with a pool that fits everything VTC never decides and the long clients take 62% of the
+GPU (Jain 0.57). The deck with speaker notes is `slides/project-talk.key` (and `.pptx`, `.pdf`), study notes in
 `slides/notes.md`; the full explanation is the site page `CS854/project-guide.md`.
 
 ## 0. The one-paragraph version

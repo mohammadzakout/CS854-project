@@ -6,7 +6,8 @@ VTC (Sheng et al., OSDI 2024) charges clients for tokens. We add a charge for th
 holds over time, implement the preemption rule the paper leaves as future work (Appendix C.3), and compare
 five scheduler configurations in a simulator driven by timings measured with Ollama on a laptop.
 
-The plan, what changed while building it, and the results table are in [PLAN.md](PLAN.md).
+The plan, what changed while building it, and the results table are in [PLAN.md](PLAN.md). The November 28
+review of the code, data and claims, and what was corrected because of it, is in [AUDIT.md](AUDIT.md).
 The talk is `slides/project-talk.key` (also `.pptx` and `.pdf`); the speaker notes are `slides/notes.md`.
 
 ## What is where
@@ -18,8 +19,8 @@ measure/copy_bandwidth.py       memory-copy bandwidth, for the swap cost        
 measure/ollama_interference.py  Measurement 2: short client next to a long one    -> results/interference.csv
 sim/sim.py                      the simulator: Request, Client, GPU, Sim; five modes; ~300 lines
 sim/workloads.py                the four workloads (closed-loop clients)
-sim/metrics.py                  three service definitions, max gap, Jain, TTFT, throughput
-sim/test_sanity.py              seven checks that must pass before any result is believed
+sim/metrics.py                  three service definitions, interval service gap, Jain, TTFT, end-to-end, suspended time, throughput
+sim/test_sanity.py              21 checks that must pass before any result is believed
 sim/try_one.py                  run ONE configuration with knobs of your choice and print the result in words
 sim/run_all.py                  5 configurations x 4 workloads, plus beta, T, charge and pool sweeps -> results/runs.csv, sweeps.csv
 sim/plot.py                     the figures                                       -> figures/*.png

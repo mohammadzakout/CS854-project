@@ -36,24 +36,30 @@ COST_JSON = os.path.join(HERE, "..", "results", "cost.json")
 class Cost:
     """The fitted cost model. prefill_s(n) and decode_ms(ctx) are the two lines from fit_cost.py."""
 
-    def __init__(self, path=COST_JSON, bandwidth_gbps=25.0):
+    def __init__(self, path=COST_JSON, bandwidth_gbps=25.0, shared=True):
         j = json.load(open(path))
         p, d = j["prefill_s"], j["decode_ms"]
         self.a, self.b, self.c = p["a"], p["b"], p["c"]
         self.d, self.e = d["d"], d["e"]
         self.kv_bytes_per_token = j["kv_bytes_per_token"]
         self.bandwidth = bandwidth_gbps * 1e9
+        # shared=True: the fixed step cost d is paid once per batch (a server GPU reads the weights once per
+        # step; the convention of the paper's Appendix B.2). shared=False: every sequence pays d (additive
+        # batching, the pessimistic end; the laptop measured worse than that). Used as a sensitivity check.
+        self.shared = shared
 
     def prefill_s(self, n):
         return self.a + self.b * n + self.c * n * n
 
     def decode_step_s(self, contexts):
         """One decode iteration for a batch: weights are read once (d), every request's KV is read (e * ctx)."""
-        return (self.d + self.e * sum(contexts)) / 1000.0
+        fixed = self.d if self.shared else self.d * len(contexts)
+        return (fixed + self.e * sum(contexts)) / 1000.0
 
     def decode_share_s(self, ctx, batch_size):
         """The part of a decode iteration attributable to one request."""
-        return (self.d / batch_size + self.e * ctx) / 1000.0
+        fixed = self.d / batch_size if self.shared else self.d
+        return (fixed + self.e * ctx) / 1000.0
 
     def swap_s(self, pages):
         return pages * PAGE * self.kv_bytes_per_token / self.bandwidth
@@ -71,11 +77,14 @@ class Request:
         self.done = 0                   # output tokens produced so far
         self.state = "pending"          # pending -> waiting -> running -> finished  (running -> waiting again if preempted)
         self.t_admit = None             # time of first admission
-        self.t_first = None             # time of first output token (end of prefill)
+        self.t_first = None             # end of the prefill (the hatched part of the Gantt chart)
+        self.t_token = None             # end of the first decode step: the first output token. TTFT is measured here.
         self.t_finish = None
         self.preempted = False          # True between a preemption and the readmission that repairs it
         self.kv_on_cpu = False          # True after a swap-out; readmission pays the swap-in
         self.preempted_for = None       # the client whose request triggered the preemption (for charge="admitted")
+        self.t_preempted = None         # clock at the last preemption, until readmission
+        self.suspended = 0.0            # seconds spent swapped out or dropped, over the request's life
 
     @property
     def ctx(self):
@@ -160,6 +169,7 @@ class Sim:
         self.clock = 0.0
         self.iterations = 0
         self.preemptions = 0
+        self.preempt_zero_token = 0     # preemptions whose victim had produced no output token yet
         self.preempt_time = 0.0         # GPU seconds spent swapping or recomputing because of preemption
         self.prefill_time = 0.0
         self.decode_time = 0.0
@@ -191,12 +201,17 @@ class Sim:
 
     # ---- the seven steps -----------------------------------------------------------------------
     def arrivals(self):
+        """VTC's counter lift (Algorithm 2, lines 7-13): a client coming back from idle cannot cash in the
+        time it was away. Two deliberate deviations from the letter of the algorithm, both declared in the
+        talk and the report: (a) a client with a running request counts as backlogged, not only one with a
+        request in the waiting queue; (b) a closed-loop client resubmits in the same instant its previous
+        request finishes (see retire()), so it is never idle and never lifted. Applying the lift at every
+        resubmission would hand the long clients about half the GPU under every configuration."""
         active_counters = [c.counter for c in self.active_clients()]
         for c in self.clients:
             was_idle = not c.active()
             c.submit_if_needed(self.clock)
             if was_idle and c.waiting and active_counters:
-                # VTC's counter lift: a client coming back from idle cannot cash in the time it was away
                 c.counter = max(c.counter, min(active_counters))
 
     def should_preempt(self):
@@ -223,11 +238,14 @@ class Sim:
         if victim is None:
             return 0.0
         self.preemptions += 1
+        if victim.done == 0:
+            self.preempt_zero_token += 1
         c = victim.client
         self.gpu.running.remove(victim)
         c.running.remove(victim)
         victim.state = "waiting"
         victim.preempted = True
+        victim.t_preempted = self.clock
         c.waiting.insert(0, victim)                   # it goes back to the head of its client's queue
         if self.preempt_kind == "swap":
             cost = self.cost.swap_s(victim.pages_needed)   # copy out; copy back in is paid on readmission
@@ -262,6 +280,8 @@ class Sim:
                 cost = self.cost.swap_s(r.pages_needed) if r.kv_on_cpu else self.cost.prefill_s(r.ctx)
                 r.kv_on_cpu = False
                 r.preempted = False
+                r.suspended += self.clock - r.t_preempted
+                r.t_preempted = None
                 self.pay_preemption(r, cost)
                 t += cost
             else:
@@ -291,6 +311,8 @@ class Sim:
             c.service["tokens"] += W_Q
             c.service["gpu"] += share
             self.charge_counter(c, share if self.uses_gpu_cost() else W_Q)
+            if r.done == 0:
+                r.t_token = self.clock + t        # the first output token leaves at the end of this step
             r.done += 1
         return t
 
@@ -321,6 +343,7 @@ class Sim:
             "t": self.clock - t, "dt": t,
             "counter": [c.counter for c in self.clients],
             "active": [c.active() for c in self.clients],
+            "queued": [bool(c.waiting) for c in self.clients],     # has a request in Q, the paper's "backlogged"
             "tokens": [c.service["tokens"] for c in self.clients],
             "gpu": [c.service["gpu"] for c in self.clients],
             "mem": [c.service["mem"] for c in self.clients],
