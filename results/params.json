@@ -1,12 +1,104 @@
 {
-  "beta": 0.003868112056213017,
-  "beta_fit": 0.0004851329581230751,
-  "beta_measured": 0.003868112056213017,
-  "T": 21.21861097640724,
-  "M": 64,
-  "pool_pages": 640,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "n_seeds": 20,
+  "quick": false,
   "horizon_s": 1800.0,
+  "pool_pages": 640,
+  "M": 64,
+  "page_tokens": 16,
+  "T_ref": 21.740272780353976,
+  "T_ref_definition": "prefill_s(8192) of the fitted cost",
+  "T": 21.740272780353976,
+  "T_factor": 1.0,
+  "max_long_prompt": 8192,
+  "beta": 0.003868112056213017,
+  "beta_used": 0.003868112056213017,
+  "beta_used_name": "reference_all_rows",
+  "beta_reference": {
+    "reference_all_rows": 0.003868112056213017,
+    "reference_below_200ms": 0.0020401873767258378,
+    "reference_decode_phase": null,
+    "reference_memory_only": null,
+    "fit_implied": 0.000466574386814576,
+    "long_pages": 520.0,
+    "interference_csv": {
+      "rows": 20,
+      "columns": [
+        "run",
+        "i",
+        "prompt_tokens",
+        "prefill_s",
+        "decode_ms_per_tok",
+        "wall_s"
+      ],
+      "n_decode_phase": {
+        "B_with_long": 0,
+        "C_with_short": 0
+      }
+    },
+    "control_run": {
+      "all_rows": 0.0017383703253268476,
+      "below_200ms": 0.0017163271511097603,
+      "decode_phase": 0.0017163271511097603,
+      "memory_only": 0.0005180145941015511,
+      "rows": 30,
+      "columns": [
+        "run",
+        "i",
+        "prompt_tokens",
+        "eval_tokens",
+        "prefill_s",
+        "decode_ms_per_tok",
+        "wall_s",
+        "start",
+        "first_token",
+        "end",
+        "ttft_s",
+        "mean_gap_ms",
+        "max_gap_ms",
+        "neighbour_phase",
+        "neighbour_overlap_s",
+        "neighbour_prefill_frac",
+        "neighbour_decode_frac"
+      ],
+      "n_decode_phase": {
+        "B_with_long": 7,
+        "C_with_short": 8
+      }
+    }
+  },
+  "beta_note": "beta is a calibrated policy knob; the references are not a measured per-page memory cost",
+  "bandwidth_gbps": 25.0,
   "pcie_gbps": 25.0,
+  "defaults": {
+    "charge": "preempted",
+    "preempt_kind": "swap",
+    "lift": "closed_loop",
+    "protect_tokens": 0,
+    "batching": "shared",
+    "prefill_speedup": 1
+  },
   "modes": [
     "flat",
     "b2",
@@ -19,5 +111,398 @@
     "mixed",
     "uniform_long",
     "bursty_mixed"
-  ]
+  ],
+  "cost": {
+    "prefill_s": {
+      "a": 0.014263776177586136,
+      "b": 0.0021852393752359576,
+      "c": 5.698990884785987e-08
+    },
+    "decode_ms": {
+      "d": 22.89282391990846,
+      "e": 0.0006675753301803342
+    },
+    "kv_bytes_per_token": 131072,
+    "file": {
+      "model": "llama3.1:8b",
+      "mean_rel_error": {
+        "prefill": 0.0336876211631438,
+        "decode": 0.04932159169103788
+      },
+      "fitted_up_to_tokens": 8213
+    }
+  },
+  "sweeps": {
+    "beta_b2_mem": {
+      "workload": "mixed",
+      "x": "beta / beta_used",
+      "description": "memory price beta = x * beta_used, mode b2_mem",
+      "modes": [
+        "b2_mem"
+      ],
+      "x_values": [
+        0.0,
+        0.125,
+        0.25,
+        0.5,
+        1.0,
+        2.0,
+        4.0
+      ],
+      "configs": 7
+    },
+    "beta_b2_mem_preempt": {
+      "workload": "mixed",
+      "x": "beta / beta_used",
+      "description": "memory price beta = x * beta_used, mode b2_mem_preempt",
+      "modes": [
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        0.0,
+        0.125,
+        0.25,
+        0.5,
+        1.0,
+        2.0,
+        4.0
+      ],
+      "configs": 7
+    },
+    "T_b2_preempt_swap": {
+      "workload": "mixed",
+      "x": "T / T_ref",
+      "description": "preemption threshold T = x * T_ref, mode b2_preempt, swap preemption",
+      "modes": [
+        "b2_preempt"
+      ],
+      "x_values": [
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        4.0,
+        8.0
+      ],
+      "configs": 9
+    },
+    "T_b2_preempt_recompute": {
+      "workload": "mixed",
+      "x": "T / T_ref",
+      "description": "preemption threshold T = x * T_ref, mode b2_preempt, recompute preemption",
+      "modes": [
+        "b2_preempt"
+      ],
+      "x_values": [
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        4.0,
+        8.0
+      ],
+      "configs": 9
+    },
+    "T_b2_mem_preempt_swap": {
+      "workload": "mixed",
+      "x": "T / T_ref",
+      "description": "preemption threshold T = x * T_ref, mode b2_mem_preempt, swap preemption",
+      "modes": [
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        4.0,
+        8.0
+      ],
+      "configs": 9
+    },
+    "T_b2_mem_preempt_recompute": {
+      "workload": "mixed",
+      "x": "T / T_ref",
+      "description": "preemption threshold T = x * T_ref, mode b2_mem_preempt, recompute preemption",
+      "modes": [
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        4.0,
+        8.0
+      ],
+      "configs": 9
+    },
+    "charge_swap": {
+      "workload": "mixed",
+      "x": "payer (counter that is charged)",
+      "description": "who pays for the swap overhead, mode b2_mem_preempt",
+      "modes": [
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        "preempted",
+        "admitted",
+        "none"
+      ],
+      "configs": 3
+    },
+    "charge_recompute": {
+      "workload": "mixed",
+      "x": "payer (counter that is charged)",
+      "description": "who pays for the recompute overhead, mode b2_mem_preempt",
+      "modes": [
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        "preempted",
+        "admitted",
+        "none"
+      ],
+      "configs": 3
+    },
+    "pool_b2": {
+      "workload": "mixed",
+      "x": "pool pages",
+      "description": "KV pool size, M = pool // 10, mode b2",
+      "modes": [
+        "b2"
+      ],
+      "x_values": [
+        560,
+        640,
+        768,
+        1024,
+        1296,
+        1536
+      ],
+      "configs": 6
+    },
+    "pool_b2_mem": {
+      "workload": "mixed",
+      "x": "pool pages",
+      "description": "KV pool size, M = pool // 10, mode b2_mem",
+      "modes": [
+        "b2_mem"
+      ],
+      "x_values": [
+        560,
+        640,
+        768,
+        1024,
+        1296,
+        1536
+      ],
+      "configs": 6
+    },
+    "pool_b2_preempt": {
+      "workload": "mixed",
+      "x": "pool pages",
+      "description": "KV pool size, M = pool // 10, mode b2_preempt",
+      "modes": [
+        "b2_preempt"
+      ],
+      "x_values": [
+        560,
+        640,
+        768,
+        1024,
+        1296,
+        1536
+      ],
+      "configs": 6
+    },
+    "batching_additive": {
+      "workload": "mixed",
+      "x": "batching model",
+      "description": "every sequence pays the fixed decode cost d (Cost(shared=False)), five modes",
+      "modes": [
+        "flat",
+        "b2",
+        "b2_preempt",
+        "b2_mem",
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        "additive"
+      ],
+      "configs": 5
+    },
+    "lift_paper": {
+      "workload": "mixed",
+      "x": "lift rule",
+      "description": "the letter of Algorithm 2's counter lift (lift='paper'), five modes",
+      "modes": [
+        "flat",
+        "b2",
+        "b2_preempt",
+        "b2_mem",
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        "paper"
+      ],
+      "configs": 5
+    },
+    "hardware": {
+      "workload": "mixed",
+      "x": "prefill_x<speed-up>_<batching>",
+      "description": "prefill speed-up (prefill a, b, c divided by it; T_ref recomputed) x batching model",
+      "modes": [
+        "flat",
+        "b2",
+        "b2_preempt",
+        "b2_mem"
+      ],
+      "x_values": [
+        "prefill_x1_shared",
+        "prefill_x1_additive",
+        "prefill_x10_shared",
+        "prefill_x10_additive"
+      ],
+      "configs": 16
+    },
+    "bandwidth": {
+      "workload": "mixed",
+      "x": "GB/s",
+      "description": "swap bandwidth in GB/s, mode b2_preempt",
+      "modes": [
+        "b2_preempt"
+      ],
+      "x_values": [
+        1.0,
+        5.0,
+        25.0
+      ],
+      "configs": 3
+    },
+    "protect_b2_preempt": {
+      "workload": "mixed",
+      "x": "protect_tokens",
+      "description": "a victim must have produced x tokens since its (re)admission, mode b2_preempt",
+      "modes": [
+        "b2_preempt"
+      ],
+      "x_values": [
+        0,
+        8,
+        32
+      ],
+      "configs": 3
+    },
+    "protect_b2_mem_preempt": {
+      "workload": "mixed",
+      "x": "protect_tokens",
+      "description": "a victim must have produced x tokens since its (re)admission, mode b2_mem_preempt",
+      "modes": [
+        "b2_mem_preempt"
+      ],
+      "x_values": [
+        0,
+        8,
+        32
+      ],
+      "configs": 3
+    }
+  },
+  "legacy": {
+    "description": "seed=None (identical lengths), one run each, mixed workload",
+    "runs": [
+      {
+        "run": "legacy_fixed",
+        "mode": "flat",
+        "T_factor": 1.0
+      },
+      {
+        "run": "legacy_fixed",
+        "mode": "b2",
+        "T_factor": 1.0
+      },
+      {
+        "run": "legacy_fixed",
+        "mode": "b2_preempt",
+        "T_factor": 1.0
+      },
+      {
+        "run": "legacy_fixed",
+        "mode": "b2_mem",
+        "T_factor": 1.0
+      },
+      {
+        "run": "legacy_fixed",
+        "mode": "b2_mem_preempt",
+        "T_factor": 1.0
+      },
+      {
+        "run": "legacy_T_edge",
+        "mode": "b2_preempt",
+        "T_factor": 0.999999999
+      },
+      {
+        "run": "legacy_T_edge",
+        "mode": "b2_preempt",
+        "T_factor": 1.0
+      },
+      {
+        "run": "legacy_T_edge",
+        "mode": "b2_preempt",
+        "T_factor": 1.000000001
+      }
+    ]
+  },
+  "paired": {
+    "comparisons": [
+      {
+        "treatment": "b2",
+        "baseline": "flat"
+      },
+      {
+        "treatment": "b2_preempt",
+        "baseline": "b2"
+      },
+      {
+        "treatment": "b2_mem",
+        "baseline": "b2"
+      },
+      {
+        "treatment": "b2_mem_preempt",
+        "baseline": "b2_mem"
+      },
+      {
+        "treatment": "b2_mem_preempt",
+        "baseline": "b2"
+      }
+    ],
+    "metrics": [
+      "ttft_short_s",
+      "e2e_short_s",
+      "ttft_long_s",
+      "e2e_long_s",
+      "e2e_p95_long_s",
+      "itl_max_long_s",
+      "suspended_long_s",
+      "finished_long",
+      "long_share_gpu",
+      "jain_gpu",
+      "jain_mem",
+      "throughput_tok_s",
+      "out_tok_s"
+    ]
+  }
 }

@@ -362,8 +362,9 @@ print("7. the interval gap includes the service delivered in the first iteration
 cs = [Client(0, "short", *SHORT, concurrency=2), Client(1, "long", *LONG, concurrency=2)]
 s = Sim(cs, "b2", cost, pool_pages=528, horizon_s=0.1).run()
 g = interval_gap(s, "gpu", "queued")
-check(f"one iteration, both queued throughout: gap {g:.4f} GPU-s (expected 0.4884)",
-      len(s.log) == 1 and all(s.log[0]["queued"]) and abs(g - 0.4884) < 1e-3)
+expected = cost.prefill_s(SHORT[0])         # only the short request is admitted; its prefill is the whole difference
+check(f"one iteration, both queued throughout: gap {g:.4f} GPU-s (expected {expected:.4f})",
+      len(s.log) == 1 and all(s.log[0]["queued"]) and abs(g - expected) < 1e-9)
 
 # ------------------------------------------------------------------------------------------------
 print("8. determinism, and seeded request lengths")

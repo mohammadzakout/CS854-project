@@ -1,25 +1,76 @@
-beta from fit 0.00049; from Measurement 2 0.00387; using 0.00387
-T = 21.2 GPU-seconds, M = 64 pages, pool = 640 pages, swap at 25.0 GB/s
-           label             mode          gap_gpu         jain_gpu         jain_mem throughput_tok_s     ttft_short_s      ttft_long_s  ttft_all_long_s   finished_short    finished_long     waiting_long      preemptions   preempt_time_s
-   uniform_short             flat            0.000            1.000            1.000          548.936            7.814              nan              nan             3088                0                0                0            0.000
-   uniform_short               b2            0.000            1.000            1.000          548.936            7.814              nan              nan             3088                0                0                0            0.000
-   uniform_short       b2_preempt            0.000            1.000            1.000          548.936            7.814              nan              nan             3088                0                0                0            0.000
-   uniform_short           b2_mem            0.000            1.000            1.000          548.936            7.814              nan              nan             3088                0                0                0            0.000
-   uniform_short   b2_mem_preempt            0.000            1.000            1.000          548.936            7.814              nan              nan             3088                0                0                0            0.000
-           mixed             flat          197.129            0.910            0.552          440.426           10.563          120.336          119.341             1774               26                1                0            0.000
-           mixed               b2           27.861            0.999            0.673          466.371            8.792          161.944          151.337             2090               20                2                0            0.000
-           mixed       b2_preempt           21.310            0.999            0.681          462.542            6.441           73.867           73.071             2090               19                1               13            1.107
-           mixed           b2_mem          140.542            0.944            0.930          492.430            7.224          287.065          265.797             2473               11                2                0            0.000
-           mixed   b2_mem_preempt          149.721            0.927            0.946          491.543            5.586           70.581           70.581             2525                8                0               18            1.550
-    uniform_long             flat           27.861            0.999            0.999          304.189              nan          204.247          194.579                0               64                7                0            0.000
-    uniform_long               b2           27.861            0.999            0.999          304.189              nan          204.247          194.579                0               64                7                0            0.000
-    uniform_long       b2_preempt           21.555            0.999            0.999          303.355              nan          115.126          107.874                0               64                7               56            4.961
-    uniform_long           b2_mem           27.861            0.999            0.999          304.189              nan          204.247          194.579                0               64                7                0            0.000
-    uniform_long   b2_mem_preempt           21.348            0.999            0.999          303.355              nan          115.146          108.032                0               64                7               56            4.961
-    bursty_mixed             flat          197.129            0.910            0.552          440.426           10.563          102.271          101.921             1774               26                1                0            0.000
-    bursty_mixed               b2           27.861            0.999            0.673          466.371            8.792          143.103          139.623             2090               20                1                0            0.000
-    bursty_mixed       b2_preempt           22.553            0.999            0.723          471.880            6.472           51.505           51.505             2171               18                0               13            1.152
-    bursty_mixed           b2_mem          140.542            0.944            0.930          492.430            7.224          270.221          272.018             2473               11                1                0            0.000
-    bursty_mixed   b2_mem_preempt          149.721            0.927            0.946          491.543            5.586           61.275           61.275             2525                8                0               18            1.550
-wrote results/runs.csv (20 rows)
-wrote results/sweeps.csv (42 rows)
+seeds 0..19, horizon 1800 s, pool 640 pages, M 64, swap 25 GB/s
+T_ref = prefill_s(8192) = 21.7403 GPU-s; default T = 1.0 * T_ref
+beta (a policy knob, not a measured per-page cost): used 0.003868 (reference_all_rows); reference_all_rows 0.003868, reference_below_200ms 0.002040, fit_implied 0.000467
+  control run (results/m4pro, second machine, not used): next to a decoding long request 0.001716 per page, of which memory only (long minus short neighbour) 0.000518
+20 main configurations, 109 sweep configurations, 8 legacy runs: 2588 simulations
+wrote params.json
+
+main grid, mean±sd over seeds (TTFT s / e2e s: short clients; TTFT l / e2e l: long clients; fin l: long requests finished; l GPU: long clients' GPU share)
+
+uniform_short
+  mode                  TTFT s        e2e s       TTFT l        e2e l        fin l        l GPU        J gpu        J mem        tok/s      preempt    e2e l p50/p95 pooled
+  flat                 0.8±0.0     10.9±0.1          n/a          n/a      0.0±0.0    0.00±0.00    1.00±0.00    1.00±0.00        470±0      0.0±0.0                     n/a
+  b2                   0.8±0.0     10.9±0.1          n/a          n/a      0.0±0.0    0.00±0.00    1.00±0.00    1.00±0.00        470±0      0.0±0.0                     n/a
+  b2_preempt           0.8±0.0     10.9±0.1          n/a          n/a      0.0±0.0    0.00±0.00    1.00±0.00    1.00±0.00        470±0      0.0±0.0                     n/a
+  b2_mem               0.8±0.0     10.9±0.1          n/a          n/a      0.0±0.0    0.00±0.00    1.00±0.00    1.00±0.00        470±0      0.0±0.0                     n/a
+  b2_mem_preempt       0.8±0.0     10.9±0.1          n/a          n/a      0.0±0.0    0.00±0.00    1.00±0.00    1.00±0.00        470±0      0.0±0.0                     n/a
+
+mixed
+  mode                  TTFT s        e2e s       TTFT l        e2e l        fin l        l GPU        J gpu        J mem        tok/s      preempt    e2e l p50/p95 pooled
+  flat                 4.7±0.3     13.2±0.1        102±3        124±2     27.9±0.5    0.33±0.00    0.96±0.00    0.58±0.02        408±2      0.0±0.0                 130/161
+  b2                   3.4±0.3     11.8±0.1        133±6        156±4     22.0±0.6    0.26±0.00    1.00±0.00    0.68±0.02        418±1      0.0±0.0                 163/225
+  b2_preempt           3.5±0.2     11.8±0.1       107±10        156±4     21.9±0.7    0.26±0.00    1.00±0.00    0.68±0.02        419±2      4.0±1.6                 161/311
+  b2_mem               1.9±0.1     10.0±0.1       254±10       274±12     11.7±0.7    0.14±0.01    0.94±0.01    0.93±0.01        434±1      0.0±0.0                 301/518
+  b2_mem_preempt       1.9±0.1      9.9±0.1         56±8       329±16      9.9±0.4    0.13±0.01    0.93±0.01    0.95±0.01        434±2     23.9±3.2                 332/448
+
+uniform_long
+  mode                  TTFT s        e2e s       TTFT l        e2e l        fin l        l GPU        J gpu        J mem        tok/s      preempt    e2e l p50/p95 pooled
+  flat                     n/a          n/a        188±2        195±2     69.7±0.7    1.00±0.00    1.00±0.00    1.00±0.00        289±2      0.0±0.0                 203/269
+  b2                       n/a          n/a        188±2        195±2     69.5±0.9    1.00±0.00    1.00±0.00    1.00±0.00        289±3      0.0±0.0                 204/272
+  b2_preempt               n/a          n/a         89±8        205±4     65.2±1.6    1.00±0.00    1.00±0.00    1.00±0.00        291±2     51.0±3.0                 208/350
+  b2_mem                   n/a          n/a        188±2        195±2     69.5±0.8    1.00±0.00    1.00±0.00    1.00±0.00        289±3      0.0±0.0                 203/276
+  b2_mem_preempt           n/a          n/a         70±4        208±3     65.7±1.4    1.00±0.00    1.00±0.00    1.00±0.00        293±3     68.4±2.5                 208/281
+
+bursty_mixed
+  mode                  TTFT s        e2e s       TTFT l        e2e l        fin l        l GPU        J gpu        J mem        tok/s      preempt    e2e l p50/p95 pooled
+  flat                 2.5±0.1     10.5±0.1         59±3         78±3     15.0±0.0    0.18±0.01    0.96±0.00    0.86±0.02        426±2      0.0±0.0                  72/148
+  b2                   2.4±0.1     10.5±0.1         73±6         87±4     14.2±0.4    0.18±0.01    0.96±0.00    0.87±0.02        427±2      0.0±0.0                  71/208
+  b2_preempt           2.1±0.1      9.9±0.1         43±7        108±8     11.0±0.7    0.13±0.01    0.93±0.01    0.96±0.02        433±2      4.5±1.6                  79/186
+  b2_mem               1.8±0.2      9.9±0.1       101±19       124±19     11.3±0.6    0.13±0.01    0.93±0.01    0.94±0.01        434±1      0.0±0.0                  85/294
+  b2_mem_preempt       1.7±0.2      9.7±0.1         30±2       297±25      8.0±0.3    0.11±0.00    0.91±0.00    0.98±0.01        437±1     22.8±4.8                 294/388
+
+sweeps on mixed (mean over seeds; range across the sweep's configurations)
+  beta_b2_mem                 7 configs, x = [0.0, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0]: short TTFT 1.59..3.40; long e2e 155.73..322.50; long done 9.30..22.00; J mem 0.68..0.98; preempt 0.00..0.00
+  beta_b2_mem_preempt         7 configs, x = [0.0, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0]: short TTFT 1.66..3.47; long e2e 156.40..463.66; long done 6.70..21.85; J mem 0.68..0.99; preempt 4.00..45.25
+  T_b2_preempt_swap           9 configs, x = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0]: short TTFT 3.40..3.53; long e2e 155.73..168.29; long done 20.40..22.00; J mem 0.68..0.69; preempt 0.00..22.25
+  T_b2_preempt_recompute      9 configs, x = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0]: short TTFT 2.04..3.40; long e2e 155.73..775.18; long done 0.90..22.00; J mem 0.68..0.93; preempt 0.00..24.00
+  T_b2_mem_preempt_swap       9 configs, x = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0]: short TTFT 1.82..1.97; long e2e 274.27..359.45; long done 8.95..11.65; J mem 0.93..0.95; preempt 0.20..58.75
+  T_b2_mem_preempt_recompute  9 configs, x = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0]: short TTFT 1.66..1.88; long e2e 277.48..982.39; long done 0.45..11.50; J mem 0.94..0.99; preempt 0.20..19.40
+  charge_swap                 3 configs, x = ['preempted', 'admitted', 'none']: short TTFT 1.86..1.89; long e2e 323.87..328.74; long done 9.90..10.15; J mem 0.95..0.95; preempt 23.00..23.85
+  charge_recompute            3 configs, x = ['preempted', 'admitted', 'none']: short TTFT 1.66..2.63; long e2e 877.44..1096.02; long done 0.45..0.60; J mem 0.88..0.98; preempt 19.35..28.40
+  pool_b2                     6 configs, x = [560, 640, 768, 1024, 1296, 1536]: short TTFT 1.10..4.60; long e2e 74.64..160.14; long done 21.35..47.20; J mem 0.39..0.72; preempt 0.00..0.00
+  pool_b2_mem                 6 configs, x = [560, 640, 768, 1024, 1296, 1536]: short TTFT 1.11..2.71; long e2e 74.64..274.47; long done 11.65..47.20; J mem 0.39..0.94; preempt 0.00..0.00
+  pool_b2_preempt             6 configs, x = [560, 640, 768, 1024, 1296, 1536]: short TTFT 1.10..4.68; long e2e 74.64..161.23; long done 20.85..47.20; J mem 0.39..0.72; preempt 0.00..10.20
+  batching_additive           5 configs, x = ['additive']: short TTFT 4.17..12.06; long e2e 191.70..552.27; long done 5.40..17.80; J mem 0.52..0.93; preempt 0.00..28.80
+  lift_paper                  5 configs, x = ['paper']: short TTFT 6.07..9.66; long e2e 85.87..110.64; long done 31.70..41.00; J mem 0.46..0.53; preempt 0.00..60.95
+  hardware                   16 configs, x = ['prefill_x1_shared', 'prefill_x1_additive', 'prefill_x10_shared', 'prefill_x10_additive']: short TTFT 0.35..12.06; long e2e 32.37..401.35; long done 7.30..110.05; J mem 0.41..0.93; preempt 0.00..101.40
+  bandwidth                   3 configs, x = [1.0, 5.0, 25.0]: short TTFT 3.47..3.51; long e2e 156.40..160.37; long done 21.30..21.85; J mem 0.68..0.68; preempt 4.00..4.60
+  protect_b2_preempt          3 configs, x = [0, 8, 32]: short TTFT 3.46..3.48; long e2e 156.25..156.46; long done 21.85..21.85; J mem 0.68..0.68; preempt 3.80..4.00
+  protect_b2_mem_preempt      3 configs, x = [0, 8, 32]: short TTFT 1.86..1.87; long e2e 323.99..328.74; long done 9.90..10.10; J mem 0.95..0.95; preempt 21.50..23.85
+
+legacy fixed-length runs (seed=None, lockstep; one run each)
+  legacy_fixed  flat            T/T_ref 1.000000000: short TTFT 8.47, long e2e 143.9, long done 24, preemptions 0
+  legacy_fixed  b2              T/T_ref 1.000000000: short TTFT 7.29, long e2e 180.7, long done 19, preemptions 0
+  legacy_fixed  b2_preempt      T/T_ref 1.000000000: short TTFT 6.47, long e2e 188.6, long done 18, preemptions 11
+  legacy_fixed  b2_mem          T/T_ref 1.000000000: short TTFT 4.82, long e2e 319.3, long done 10, preemptions 0
+  legacy_fixed  b2_mem_preempt  T/T_ref 1.000000000: short TTFT 7.12, long e2e 438.6, long done 8, preemptions 23
+  legacy_T_edge b2_preempt      T/T_ref 0.999999999: short TTFT 6.53, long e2e 189.1, long done 18, preemptions 11
+  legacy_T_edge b2_preempt      T/T_ref 1.000000000: short TTFT 6.47, long e2e 188.6, long done 18, preemptions 11
+  legacy_T_edge b2_preempt      T/T_ref 1.000000001: short TTFT 6.47, long e2e 188.6, long done 18, preemptions 11
+
+wrote runs_per_seed.csv (400 rows)
+wrote sweeps_per_seed.csv (2180 rows)
+wrote runs.csv (20 rows)
+wrote sweeps.csv (109 rows)
+wrote paired.csv (225 rows)
+wrote legacy_fixed.csv (8 rows)
