@@ -485,3 +485,87 @@ Mandatory items 1–8 of the list above are done; the ten-test item and the meas
 Not done, optional: the hysteresis variant of the preemption rule (do not preempt a request admitted in the
 previous iteration); random lengths as a workload in the repo (the audit's three-seed numbers are quoted in
 the guide from the scratchpad runs); a measurement rerun with 64-token outputs; the bandwidth row as a figure.
+
+---
+
+## Second review, November 28: what it added and what was done
+
+Two later reviews of the corrected repository found the problems below, which this audit did not have. All were
+fixed on the branch `fix/review-findings`; the new numbers
+are in `results/` and in the status section of `PLAN.md`. Every number in sections 1–11 above comes from the old
+design (one deterministic run per configuration, identical request lengths, the old cost fit) and is superseded
+by the result files; the sections are kept as the record.
+
+**Findings and what changed.**
+
+1. *Lockstep.* With identical lengths the twelve short requests moved together and results depended on phase
+   accidents: in the old pool sweep at 768 pages one preemption halved short TTFT (11.4 → 5.7 s). Section 10 saw
+   the effect on finding 2 with three seeds but kept the single runs. Changed: each client draws its request
+   lengths from its own seeded generator; every configuration runs on 20 seeds; `runs.csv` and `sweeps.csv`
+   report mean, sd and pooled percentiles, `paired.csv` same-seed differences; the fixed-length runs are kept
+   only as `legacy_fixed.csv`.
+2. *T on a knife edge, and T not swept for `b2_preempt`.* T was exactly one long prefill charge and the rule
+   tests `gap <= T`, so a change of T in the twelfth digit changed the `b2_preempt` results; only the combined
+   mode had a T sweep. Changed: random prompt lengths remove the exact tie (`legacy_T_edge` rows show the old
+   case); T = T_factor × T_ref with T_ref = prefill_s(8,192) = 21.74 GPU-s, swept 0.25× to 8× for both
+   preemptive modes, swap and recompute. Result: with swap the rule fires only in a narrow band
+   (never at T ≥ 1.5 T_ref).
+3. *β's median and the missing control.* The 0.003868 is a median over a bimodal sample (requests stalled
+   behind the long prefill and requests that were not), and nothing separated "a second sequence in the batch"
+   from "a sequence holding a lot of KV". Changed: the interference script has a control run C (short client next
+   to a short request); a run on an M4 Pro (`results/m4pro/`) shows about 70% of the slowdown also happens next to
+   a 262-token request, and a memory-only price of 0.000518 per page; β is described as a reference price for a
+   policy knob; `params.json` records the alternatives (below-200-ms rows 0.002040, decode-fit 0.000467, the
+   control run's values); the simulator still uses 0.003868 and does not read the m4pro files.
+4. *First token at prefill.* Real engines sample the first token from the logits of the prefill. Changed: the
+   first token leaves at the end of the prefill and `n_q − 1` decode steps follow; because TTFT then cannot see a request parked right after its first token, each
+   request's largest inter-token gap (`itl_max_*`), end-to-end p50/p95 and time suspended are reported next to it.
+5. *Pooled tail latency.* A p95 over the 9 to 29 long requests one run finishes (mixed workload) says little.
+   Changed: percentiles pooled over all finished requests of all 20 seeds (`*_pooled_p50/p95/max`).
+6. *Throughput counting.* Tokens of a request that was swapped out when the run ended were dropped. Changed:
+   throughput comes from monotone prompt and output counters; `out_tok_s` (output tokens only) is reported too.
+7. *Interval-gap endpoint.* `interval_gap` dropped the left endpoint of each interval (a one-iteration example
+   with a true difference of one short prefill returned 0). Fixed and covered by a sanity check.
+8. *The recompute explanation.* Section 8 attributed the recompute thrash to the victim paying for it. The
+   `charge_recompute` sweep shows the same collapse when the admitted client or nobody pays (0.45, 0.60, 0.60 long
+   requests finished in 30 minutes); the cause is T below the admission jump of a long request.
+9. *Interleaving in the Ollama log.* The server log of the November 26 run (`results/ollama_parallel.log`,
+   `n_batch = 512`) and the client-side token gaps of the new run (about 1.8 s next to the long prefill, not a full
+   stall) show that Ollama interleaves prefill chunks with decodes, while the simulator stalls every decode for a
+   whole prefill iteration. Not changed in the model; stated as a limit.
+10. *The pool boundary.* The docs said the configurations coincide at 1,536 pages; at the nominal shapes two long
+    requests and twelve short ones fit in 1,296. Changed: the pool sweep has a 1,296 point, and from there the
+    swept modes agree within 0.3 long requests; the memory term has no effect from 768 pages up.
+11. *The memory term under the paper lift rule.* Section 6 measured the literal Algorithm 2 lift for `b2` only.
+    Changed: `lift="paper"` is an option of the simulator and the `lift_paper` sweep runs all five modes: the
+    long clients get 0.399 to 0.497 of the GPU, and the memory term barely moves their share (`b2` 0.474,
+    `b2_mem` 0.457).
+12. *Also fixed.* The preemption rule took the smallest counter among all active clients as the under-served
+    one; it is now the client admission would seat next. `protect_tokens` option; a swap copies the KV actually
+    held; `preempt_zero_token` became `preempt_early`. The cost fit had a negative prefill intercept (37% low at
+    149 tokens) and divided decode time by the token count; it now fits decode per interval and prefill on
+    relative error with non-negative coefficients. The measurement scripts run in raw mode to their token cap
+    and print a warning when a call stops short. The batching model and the prefill speed are sweeps
+    (`batching_additive`, `hardware`), as are swap bandwidth and `protect_tokens`. The sanity suite was rewritten
+    (59 checks).
+
+**Statements in this audit that are superseded.**
+
+- Section 1, recommended action, "define TTFT as the end of the first decode step": the code now emits the first
+  token at the end of the prefill and reports the largest inter-token gap next to TTFT.
+- Section 2, the suggested wording "preemption brings the first token forward for both groups": on 20 seeds it
+  brings it forward for the long clients only; short TTFT changes by +0.06 s (7 seeds lower, 13 higher).
+- Section 8 and claim 4, "recompute works at T ≥ 4 prefills" and the thrash explained by the victim paying:
+  see item 8; the T sweeps of both preemptive modes replace the old numbers.
+- Section 9, "interval gap with 'in Q throughout' = 27.9" for `b2` and "b2 27.9 → 27.9": the metric as
+  implemented gave 2.9 in `results/runs.csv` at commit `22e4d67`, not 27.9; after the endpoint fix it is
+  3.9 ± 0.3 over 20 seeds.
+- Sections 4, 6 and 8, the additive-batching grid, the 50.6% under the paper lift and the bandwidth table:
+  replaced by the `batching_additive`, `lift_paper` and `bandwidth` sweeps on 20 seeds.
+- Overall assessment, "the simulator is internally correct": conservation, the pool bound, single charging of
+  preemptions, T = ∞ equivalence and determinism held, but the throughput counter, the interval-gap endpoint,
+  the under-served client in the preemption rule and the first-token convention were wrong, and the single
+  fixed-length runs measured lockstep (items 1, 4, 6, 7, 12).
+- Overall assessment, "None of the simulator runs is invalid": every result was rerun on 20 seeds.
+- Status section above, "21 sanity checks" and "No simulator result changed": the suite now has 59 checks, and
+  every number changed with the new design.
