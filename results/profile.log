@@ -1,0 +1,23 @@
+model llama3.1:8b at http://localhost:11434; warming up (loads the model, not recorded)
+    149 tok  prefill   0.34 s (  432 tok/s)   decode  20.5 ms/tok
+    149 tok  prefill   0.34 s (  432 tok/s)   decode  19.7 ms/tok
+    149 tok  prefill   0.36 s (  413 tok/s)   decode  21.0 ms/tok
+    277 tok  prefill   0.60 s (  465 tok/s)   decode  19.8 ms/tok
+    277 tok  prefill   0.60 s (  459 tok/s)   decode  17.2 ms/tok
+    277 tok  prefill   0.60 s (  461 tok/s)   decode  21.2 ms/tok
+    533 tok  prefill   1.15 s (  465 tok/s)   decode  20.2 ms/tok
+    533 tok  prefill   1.15 s (  461 tok/s)   decode  20.6 ms/tok
+    533 tok  prefill   1.27 s (  419 tok/s)   decode  20.8 ms/tok
+   1045 tok  prefill   2.33 s (  449 tok/s)   decode  24.4 ms/tok
+   1045 tok  prefill   2.36 s (  443 tok/s)   decode  21.3 ms/tok
+   1045 tok  prefill   2.35 s (  445 tok/s)   decode  21.3 ms/tok
+   2069 tok  prefill   4.67 s (  443 tok/s)   decode  21.7 ms/tok
+   2069 tok  prefill   4.82 s (  430 tok/s)   decode  22.3 ms/tok
+   2069 tok  prefill   4.96 s (  417 tok/s)   decode  24.1 ms/tok
+   4117 tok  prefill  10.52 s (  391 tok/s)   decode  23.0 ms/tok
+   4117 tok  prefill  10.64 s (  387 tok/s)   decode  24.6 ms/tok
+   4117 tok  prefill  10.64 s (  387 tok/s)   decode  28.8 ms/tok
+   8213 tok  prefill  22.11 s (  371 tok/s)   decode  23.9 ms/tok
+   8213 tok  prefill  20.82 s (  395 tok/s)   decode  24.5 ms/tok
+   8213 tok  prefill  20.78 s (  395 tok/s)   decode  25.4 ms/tok
+wrote results/profile.csv (21 rows)

@@ -1,0 +1,23 @@
+{
+  "beta": 0.003868112056213017,
+  "beta_fit": 0.0004851329581230751,
+  "beta_measured": 0.003868112056213017,
+  "T": 21.21861097640724,
+  "M": 64,
+  "pool_pages": 640,
+  "horizon_s": 1800.0,
+  "pcie_gbps": 25.0,
+  "modes": [
+    "flat",
+    "b2",
+    "b2_preempt",
+    "b2_mem",
+    "b2_mem_preempt"
+  ],
+  "workloads": [
+    "uniform_short",
+    "mixed",
+    "uniform_long",
+    "bursty_mixed"
+  ]
+}
