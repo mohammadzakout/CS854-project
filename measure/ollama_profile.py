@@ -4,9 +4,10 @@
 Usage:  python measure/ollama_profile.py [model] [--out PATH]          (default llama3.1:8b, results/profile.csv)
 Output: results/profile.csv, one row per call.
 
-Each call sends a prompt of fresh random words (so Ollama's prompt cache never hits) that ends by asking the
-model to keep writing, so it runs to the NUM_PREDICT cap instead of stopping early. The call is streamed. Two
-sets of timings are recorded:
+Each call sends a prompt of fresh random words (so Ollama's prompt cache never hits) in raw mode: no chat
+template is applied, the model simply continues the text, and it runs to the NUM_PREDICT cap instead of
+answering briefly and stopping. (With an instruction and the chat template, llama3.1:8b stopped after 5 to
+32 tokens.) The call is streamed. Two sets of timings are recorded:
 
   Ollama's own counters, from the final chunk of the response:
     prompt_eval_count / prompt_eval_duration   -> prompt_tokens, prefill_s
@@ -37,7 +38,7 @@ import requests
 HOST = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 LENGTHS = [128, 256, 512, 1024, 2048, 4096, 8192]   # target prompt tokens
 REPEATS = 3
-NUM_PREDICT = 64                                     # output token cap; the prompt asks for text that does not stop before it
+NUM_PREDICT = 64                                     # output token cap; a raw continuation of random words runs up to it
 NUM_CTX = 16384                                      # must be >= prompt + output, or Ollama truncates silently
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,8 +50,7 @@ WORDS = ("the of and to in a is that for it as with was on be by at from or an a
 
 
 def random_prompt(n_tokens, rng):
-    body = " ".join(rng.choice(WORDS) for _ in range(n_tokens))
-    return body + "\n\nContinue writing the text above. Keep writing new sentences and do not stop."
+    return " ".join(rng.choice(WORDS) for _ in range(n_tokens))
 
 
 def call(prompt, model):
@@ -58,7 +58,7 @@ def call(prompt, model):
     t0 = time.time()
     stamps, final = [], None
     with requests.post(f"{HOST}/api/generate", json={
-        "model": model, "prompt": prompt, "stream": True, "keep_alive": "10m",
+        "model": model, "prompt": prompt, "raw": True, "stream": True, "keep_alive": "10m",
         "options": {"num_predict": NUM_PREDICT, "num_ctx": NUM_CTX, "temperature": 0, "seed": 1},
     }, stream=True, timeout=600) as r:
         r.raise_for_status()

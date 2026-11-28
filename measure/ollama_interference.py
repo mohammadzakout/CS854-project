@@ -16,8 +16,8 @@ Three runs, each with the same measured client: SHORT_N requests of SHORT prompt
 
 The measured client sends the same prompt sequence in every run (its RNG is re-seeded per run; a short
 run tag at the start of each prompt keeps Ollama's prompt cache from reusing another run's prompt). The
-neighbour loop has its own RNG. All requests are streamed; the prompts end by asking the model to keep
-writing, so a request runs to its output cap and a decoding neighbour is really decoding.
+neighbour loop has its own RNG. All requests are streamed and sent in raw mode (no chat template): the model
+continues the random text, so a request runs to its output cap and a decoding neighbour is really decoding.
 
 Per measured request the csv records Ollama's counters (prefill_s, eval_tokens, decode_ms_per_tok over
 eval_tokens - 1 decode intervals) and client-side timings (start, first_token, end as epoch seconds, ttft_s,
@@ -69,9 +69,8 @@ NEIGHBOUR_COLUMNS = ["run", "i", "prompt_tokens", "prefill_s", "eval_tokens", "e
 
 
 def random_prompt(n_tokens, rng, tag=""):
-    """`tag`, n random words, and an instruction that keeps the model writing to its cap."""
-    return (tag + " ".join(rng.choice(WORDS) for _ in range(n_tokens))
-            + "\n\nContinue writing the text above. Keep writing new sentences and do not stop.")
+    """`tag` followed by n random words. Sent raw, the model continues the text up to its cap."""
+    return tag + " ".join(rng.choice(WORDS) for _ in range(n_tokens))
 
 
 def call(model, prompt, num_predict):
@@ -80,7 +79,7 @@ def call(model, prompt, num_predict):
     start = time.time()
     stamps, final = [], None
     with requests.post(f"{HOST}/api/generate", json={
-        "model": model, "prompt": prompt, "stream": True, "keep_alive": "10m",
+        "model": model, "prompt": prompt, "raw": True, "stream": True, "keep_alive": "10m",
         "options": {"num_predict": num_predict, "num_ctx": NUM_CTX, "temperature": 0, "seed": 1},
     }, stream=True, timeout=900) as r:
         r.raise_for_status()

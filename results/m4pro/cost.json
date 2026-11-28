@@ -1,0 +1,58 @@
+{
+  "model": "llama3.1:8b",
+  "prefill_s": {
+    "a": 0.0,
+    "b": 0.002259068099731949,
+    "c": 1.1954514307573006e-07
+  },
+  "decode_ms": {
+    "d": 20.636635951217304,
+    "e": 0.0006565136613670431
+  },
+  "mean_rel_error": {
+    "prefill": 0.02724677991870526,
+    "decode": 0.010640136089604338
+  },
+  "per_length_rel_error": [
+    {
+      "prompt_tokens": 129,
+      "prefill": 0.010614555994812924,
+      "decode": 0.017905724886256077
+    },
+    {
+      "prompt_tokens": 257,
+      "prefill": 0.04050812275401125,
+      "decode": 0.006042646001136183
+    },
+    {
+      "prompt_tokens": 513,
+      "prefill": 0.01947438149713799,
+      "decode": 0.003829644778718881
+    },
+    {
+      "prompt_tokens": 1025,
+      "prefill": 0.04573790692238164,
+      "decode": 0.007067638711280441
+    },
+    {
+      "prompt_tokens": 2049,
+      "prefill": 0.04127070808680059,
+      "decode": 0.004271413098279471
+    },
+    {
+      "prompt_tokens": 4097,
+      "prefill": 0.011231297014702352,
+      "decode": 0.0050957452028322844
+    },
+    {
+      "prompt_tokens": 8193,
+      "prefill": 0.02189048716109009,
+      "decode": 0.030268139948727013
+    }
+  ],
+  "kv_bytes_per_token": 131072,
+  "page_tokens": 16,
+  "fitted_from_tokens": 129,
+  "fitted_up_to_tokens": 8193,
+  "notes": "decode_ms is the time of one decode interval (eval_duration / (eval_tokens - 1)); the first output token comes from the prompt pass. Both fits are in-sample, on single-sequence calls: there is no batch calibration, so how the cost changes with other sequences in the batch is not in this file."
+}
