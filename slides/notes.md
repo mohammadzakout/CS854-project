@@ -110,7 +110,7 @@ Four metrics. TTFT, time to first token: what a user waits before anything appea
 
 Section 3. Four findings and one control. Every number from here on is a 30-minute simulated run, long enough for each long client to get ten or more requests. Finding two is the one worth remembering. Finding three is the proposal's own prediction, and it came true.
 
-## Slide 16: Finding 1: Tokens Misprice Long Prompts; GPU Time Gives Each Client Its Share
+## Slide 16: Finding 1: Tokens Misprice Long Prompts; GPU Time Does Not
 
 Finding one, the warm-up result. Grey is the paper as published, flat tokens. Blue is B.2, the counter charges fitted GPU seconds. Short clients' mean time to first token drops from 10.6 seconds to 8.8.
 

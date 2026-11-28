@@ -437,7 +437,7 @@ notes(s, (
     "and it came true."
 ))
 
-s = fig_slide("Finding 1: Tokens Misprice Long Prompts; GPU Time Gives Each Client Its Share", os.path.join(RES, "fig_f1_ttft_short.png"), [
+s = fig_slide("Finding 1: Tokens Misprice Long Prompts; GPU Time Does Not",os.path.join(RES, "fig_f1_ttft_short.png"), [
     ("Compare grey and blue:", "short clients' TTFT 10.6 s to 8.8 s when the counter charges fitted GPU time instead of tokens."),
     ("Why:", "flat tokens price a long request at 23 short ones; with a shared decode step its GPU cost is 38. Two long clients out of eight got 38% of the GPU under tokens, 26% under B.2."),
 ], h=3.7, lead="First the paper as published against its own Appendix B.2 idea, with fitted costs.")
