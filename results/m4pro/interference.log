@@ -1,0 +1,48 @@
+model llama3.1:8b at http://127.0.0.1:11435; warming up
+Run A: short client alone
+  A_alone #0: prefill 0.72 s, ttft 0.7279 s, 64 tokens at 29.66 ms/interval, max gap 43.15 ms, wall 2.6 s
+  A_alone #1: prefill 1.09 s, ttft 1.1009 s, 64 tokens at 26.21 ms/interval, max gap 51.6 ms, wall 2.8 s
+  A_alone #2: prefill 0.80 s, ttft 0.8153 s, 64 tokens at 25.78 ms/interval, max gap 32.97 ms, wall 2.4 s
+  A_alone #3: prefill 0.83 s, ttft 0.837 s, 64 tokens at 25.29 ms/interval, max gap 30.34 ms, wall 2.4 s
+  A_alone #4: prefill 0.74 s, ttft 0.7467 s, 64 tokens at 25.31 ms/interval, max gap 31.55 ms, wall 2.3 s
+  A_alone #5: prefill 0.72 s, ttft 0.7294 s, 64 tokens at 26.88 ms/interval, max gap 36.05 ms, wall 2.4 s
+  A_alone #6: prefill 0.73 s, ttft 0.7416 s, 64 tokens at 23.01 ms/interval, max gap 26.27 ms, wall 2.2 s
+  A_alone #7: prefill 0.76 s, ttft 0.7756 s, 64 tokens at 21.75 ms/interval, max gap 25.7 ms, wall 2.1 s
+  A_alone #8: prefill 0.74 s, ttft 0.7518 s, 64 tokens at 21.83 ms/interval, max gap 24.76 ms, wall 2.1 s
+  A_alone #9: prefill 0.76 s, ttft 0.7679 s, 64 tokens at 22.17 ms/interval, max gap 26.4 ms, wall 2.2 s
+Run B: short client while a long request is always running
+  B_with_long #0: prefill 2.86 s, ttft 2.9063 s, 64 tokens at 362.06 ms/interval, max gap 1784.01 ms, wall 25.7 s
+  B_with_long #1: prefill 0.79 s, ttft 0.8147 s, 64 tokens at 48.19 ms/interval, max gap 50.21 ms, wall 3.9 s
+  B_with_long #2: prefill 0.82 s, ttft 0.8453 s, 64 tokens at 41.61 ms/interval, max gap 154.26 ms, wall 3.5 s
+  B_with_long #3: prefill 0.73 s, ttft 0.7628 s, 64 tokens at 47.88 ms/interval, max gap 50.54 ms, wall 3.8 s
+  B_with_long #4: prefill 0.73 s, ttft 0.7538 s, 64 tokens at 420.1 ms/interval, max gap 1891.49 ms, wall 27.2 s
+  B_with_long #5: prefill 0.67 s, ttft 0.6947 s, 64 tokens at 48.15 ms/interval, max gap 51.05 ms, wall 3.7 s
+  B_with_long #6: prefill 0.85 s, ttft 0.876 s, 64 tokens at 40.43 ms/interval, max gap 44.46 ms, wall 3.4 s
+  B_with_long #7: prefill 0.73 s, ttft 0.7641 s, 64 tokens at 40.28 ms/interval, max gap 43.32 ms, wall 3.3 s
+  B_with_long #8: prefill 0.76 s, ttft 0.7863 s, 64 tokens at 422.28 ms/interval, max gap 1789.99 ms, wall 27.4 s
+  B_with_long #9: prefill 0.63 s, ttft 0.6553 s, 64 tokens at 50.86 ms/interval, max gap 60.49 ms, wall 3.9 s
+Run C: short client while another short request is always running
+  C_with_short #0: prefill 0.88 s, ttft 0.9125 s, 64 tokens at 44.38 ms/interval, max gap 47.56 ms, wall 3.7 s
+  C_with_short #1: prefill 0.86 s, ttft 0.8846 s, 64 tokens at 36.78 ms/interval, max gap 44.49 ms, wall 3.2 s
+  C_with_short #2: prefill 0.88 s, ttft 0.9026 s, 64 tokens at 51.41 ms/interval, max gap 830.37 ms, wall 4.1 s
+  C_with_short #3: prefill 0.72 s, ttft 0.7423 s, 64 tokens at 37.48 ms/interval, max gap 40.81 ms, wall 3.1 s
+  C_with_short #4: prefill 0.92 s, ttft 0.9514 s, 64 tokens at 43.81 ms/interval, max gap 46.59 ms, wall 3.7 s
+  C_with_short #5: prefill 0.77 s, ttft 0.7944 s, 64 tokens at 44.37 ms/interval, max gap 47.01 ms, wall 3.6 s
+  C_with_short #6: prefill 0.82 s, ttft 0.8487 s, 64 tokens at 49.12 ms/interval, max gap 825.61 ms, wall 3.9 s
+  C_with_short #7: prefill 0.76 s, ttft 0.7874 s, 64 tokens at 37.16 ms/interval, max gap 40.37 ms, wall 3.1 s
+  C_with_short #8: prefill 0.87 s, ttft 0.8956 s, 64 tokens at 44.11 ms/interval, max gap 47.48 ms, wall 3.7 s
+  C_with_short #9: prefill 0.79 s, ttft 0.8156 s, 64 tokens at 38.32 ms/interval, max gap 44.06 ms, wall 3.2 s
+
+summary of the measured short client: medians per run and per neighbour phase (n = requests)
+  run           phase      n  prefill_s   ttft_s  decode ms/interval  max gap ms   wall_s
+  A_alone       none      10       0.75     0.76                25.3        30.9     2.38
+  B_with_long   decode     7       0.73     0.76                47.9        50.5     3.73
+  B_with_long   mixed      3       0.76     0.79               420.1      1790.0    27.22
+  C_with_short  decode     8       0.82     0.85                41.1        45.5     3.41
+  C_with_short  mixed      2       0.85     0.88                50.3       828.0     4.04
+
+neighbour requests (what the neighbour was doing while the measurements ran):
+  B_with_long: 3 requests, mean 256 output tokens, 66% of their time in prefill
+  C_with_short: 3 requests, mean 256 output tokens, 6% of their time in prefill
+  a phase with few requests is a weak estimate; compare the decode rows of B and C, and each of them with A
+wrote results/m4pro/interference.csv and results/m4pro/interference_neighbours.csv

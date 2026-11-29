@@ -8,34 +8,68 @@ What changed: the measurements run with Ollama on Mohammad's Mac (M1 Max, 32 GB)
 the ECE GPUs, and the preemption cost is modeled from those measurements instead of measured in vLLM.
 Everything is Python, numpy, matplotlib, and the Ollama HTTP API. No torch, no CUDA, no vLLM.
 
-## Status, November 26 (evening): implemented, run, and in a deck
+## Status, November 26 (evening), revised November 28: implemented, run, and in a deck
 
 Everything below section 0 was the plan written in the morning. By the evening the code existed and the
-experiments had run. What differs from the plan, and the results, in one place:
+experiments had run. What differs from the plan, and the results, in one place. The setup bullets describe
+the code and data as they are after the second review of November 28; the dated notes after them are the
+record of what was corrected when.
 
 - **Clients are closed-loop**, not infinite backlogs at t = 0: a short client keeps 2 requests in flight, a
   long client 1, and resubmits the moment one finishes. Otherwise TTFT only measured queue position.
-- **Pool is 640 pages** (10K tokens, 1.25 GB), not 4,096: one long request (528 pages) plus five short ones
-  fill it, which is the memory-pressure regime the project is about. A pool sweep (560 to 1,536 pages) is in
-  `results/sweeps.csv`; at 1,536 both long requests fit and all five configurations are identical.
+- **Request lengths are random, and every configuration runs on 20 seeds.** Each client draws every
+  request's prompt and output length uniformly from its own seeded generator (short: prompt 128–384, output
+  32–96 tokens; long: prompt 6,144–8,192, output 128–384), so with the same seed every mode sees the same
+  requests. Seeds 0..19, 1,800 simulated seconds each. Results are mean ± sd over seeds, percentiles pooled
+  over every request of every seed, and same-seed differences between modes (`results/paired.csv`). The old
+  identical-length runs are kept only as `results/legacy_fixed.csv`.
+- **Pool is 640 pages** (10K tokens, 1.25 GB), not 4,096: one long request plus about five short ones fill it
+  (at the nominal shapes a long request reserves 528 pages, a short one 20), which is the memory-pressure
+  regime the project is about. A pool sweep (560 to 1,536 pages) is in `results/sweeps.csv`; from 1,296 pages,
+  where two nominal long requests and twelve short ones fit, `b2`, `b2_mem` and `b2_preempt` agree within
+  0.3 long requests.
 - **A request reserves pages for prompt + max output** at admission (the `max_tokens` the client sent), so the
   pool cannot overflow while outputs grow.
-- **The preemption rule has three conditions**, not a cost-benefit estimate: counter gap > T, the smallest-
-  counter client's request does not fit, the max-counter client runs a request bigger than M pages. The
-  cost side shows up in the T sweep instead.
-- **β is measured** (`results/interference.csv`, Ollama with 4 parallel slots): a short request alone takes
-  0.9 s and decodes at 25 ms/token; next to a running 8K request it takes 15 s, decodes at 75 ms/token
-  (median), and at 1.2 s/token when it lands behind the long prefill. β = steady-state slowdown (2.0) over
-  the 520 pages held = 0.0039 GPU-seconds per page-second, 8× the value the decode slope alone predicts
-  (`e·16/d` ≈ 0.0005). Medians, not means, because the stalls are a compute effect, not memory.
-- **T defaults to one long prefill** (21 GPU-seconds), not two; at two it never fires in 300 s.
-- **Measurements** (`results/profile.csv`, `results/cost.json`): prefill 2.5 ms per prompt token, linear;
-  decode 20.7 ms per output token plus 0.63 ms per 1K tokens held. In a batch the 20.7 ms is shared, so
-  the prompt is the expensive part: in the simulator, in a batch of twelve, a long request costs the GPU 23 s
-  and a short one 0.6 s (ratio 38), while flat tokens price them at 8,704 and 384 (ratio 23). Under that
-  batching model flat tokens under-charge long requests by almost half, which is why B.2 helps the short
-  clients. (November 28: if every sequence pays the fixed decode cost the ratio is 15 and the sign flips;
-  the measurements produced 5 to 30 output tokens per call, not 64, which changes no fitted number.)
+- **The preemption rule has three conditions**, not a cost-benefit estimate: the counter gap between the
+  largest-counter active client and the client admission would seat next (smallest counter among clients
+  with a waiting request) exceeds T; that client's head request does not fit; the largest-counter client runs
+  a request bigger than M = 64 pages (with `protect_tokens` > 0, one that has also produced that many tokens
+  since its admission; 0 by default). The largest such request is the victim. Swap copies out the KV it
+  holds and back in at readmission (25 GB/s; computed, not measured); recompute drops it and re-prefills the
+  prompt plus the tokens generated. The cost side shows up in the T, bandwidth and who-pays sweeps.
+- **β is a reference price, not a measurement.** The value used, 0.003868 per page (counter seconds per page
+  held per second), is the relative slowdown of the median decode time of a short request next to an 8K
+  request in the November 26 run (`results/interference.csv`), divided by the 520 pages that request holds.
+  That median is taken over a bimodal sample (requests stalled behind the long prefill and requests that were
+  not). The control run on a second machine (`results/m4pro/`, M4 Pro, November 28) separates the effects:
+  median decode interval of the short request 25.3 ms alone (n = 10), 41.1 ms next to a decoding 262-token
+  request (n = 8), 47.9 ms next to a decoding 8K request (n = 7). About 70% of the slowdown comes from a second
+  sequence being in the batch, whatever it holds; the memory-only part is 0.000518 per page, close to what the
+  decode fit implies (`e·16/d`: 0.000467 for the M1 Max fit, 0.000509 for the M4 Pro). The reference β is
+  about 8× that. `results/params.json` records the alternatives; the β sweep (0 to 4×, where 0.125× is close
+  to the hardware-implied price) carries the finding, not the single value. One run, one machine, 7 to 10
+  requests per cell.
+- **T defaults to T_ref, the prefill charge of the largest long prompt**: prefill_s(8,192) = 21.74 GPU-s with
+  the refitted cost. With identical lengths every long admission charged exactly T_ref and the rule tests
+  `gap <= T`, so T sat on a knife edge; random prompt lengths remove the exact tie. T is swept from 0.25 to
+  8 × T_ref for both preemptive modes, with swap and with recompute.
+- **Measurements** (`results/profile.csv`, `results/cost.json`): the simulator is calibrated on the November 26
+  M1 Max profile, refitted on November 28. Prefill a + b·n + c·n²: a = 0.0143 s, b = 2.185 ms per token,
+  c = 5.70e-8 s per token². Decode d + e·ctx per decode interval: d = 22.89 ms, e = 0.668 ms per 1K tokens
+  held. Mean relative error in sample 3.4% (prefill) and 4.9% (decode). That profile was taken with an
+  instruction prompt and its calls stopped after 5 to 30 output tokens; the decode line is fitted per interval
+  (`eval_count − 1`). A raw-mode profile on the M4 Pro with every call at its 64-token cap
+  (`results/m4pro/cost.json`) gives prefill 2.26 ms per token and decode 20.64 ms + 0.66 ms per 1K held, close
+  to the M1 Max fit. In a batch the simulator pays d once per step (one weight read per step, the convention of
+  Appendix B.2); additive batching (every sequence pays d) and a 10× faster prefill are sweeps. On the M4 Pro
+  two sequences cost 1.62× one, between the two batching models. A prefill iteration stalls every decode in the
+  simulator; the Ollama server interleaves (a short request next to the long prefill saw token gaps of about
+  1.8 s, not a full stall).
+- **The counter lift is a declared decision.** The default `lift="closed_loop"` counts a client with a request
+  waiting or running as backlogged, so a closed-loop client is never lifted. The letter of Algorithm 2
+  (`lift="paper"`: lift whenever a request arrives for a client with nothing in the waiting queue) is an option
+  and a sweep: under it the long clients get 0.399 to 0.497 of the GPU in the five modes, against 0.132 to
+  0.333 under the default. Every share in this file depends on that choice.
 
 **Correction, November 27.** The first results (the evening of November 26) were wrong. Closed-loop clients
 resubmitted at the start of the next iteration, so clients that finished in the same iteration all looked
@@ -51,28 +85,111 @@ the service gap is computed over intervals as Theorem 4.4 states it; the bursty 
 the long clients; the sanity checks were rewritten (21); the interference script records output token
 counts. The numbers below are from after this.
 
-Results on the mixed workload, 30 minutes (`results/runs.csv`):
+**Correction, November 28 (second review).** Two later reviews found problems in the experiment design, the
+metrics and the interpretation that the audit did not have; the branch `fix/review-findings` fixes them
+(the list, and what each changed, is the last section of `AUDIT.md`).
+- One deterministic run per configuration with identical lengths kept the twelve short requests in lockstep,
+  so results depended on phase accidents (in the old pool sweep at 768 pages, one preemption halved short
+  TTFT, 11.4 → 5.7 s). Now: random lengths, 20 seeds, mean ± sd, pooled percentiles, paired differences.
+- T was exactly one long prefill charge and the rule tests `<=`, so a change of T in the twelfth digit changed
+  the `b2_preempt` results; T had been swept only for the combined mode. Now both preemptive modes are swept.
+- β was called measured. It is a median over a bimodal sample, and the new control run shows that most of the
+  slowdown is not memory. It is now a reference price for a policy knob.
+- The first token now leaves at the end of the prefill (`n_q − 1` decode steps follow), as in real engines;
+  the audit's fix had stamped it after the first decode step. TTFT alone cannot see a request parked right
+  after its first token, so each request's largest inter-token gap, end-to-end p50/p95 and time suspended are
+  reported next to it.
+- Throughput dropped the tokens of a request swapped out when the run ended; the interval gap lost each
+  interval's left endpoint; the preemption rule took the smallest counter among all active clients instead of
+  the client admission would seat next. Fixed. The recompute thrash was attributed to the victim paying; the
+  who-pays sweep shows it is not.
+- The cost fit had a negative intercept (37% low at 149 tokens) and divided decode time by the token count
+  instead of the interval count; refitted. The measurement scripts run in raw mode to the token cap, with a
+  short-neighbour control.
+- The lift rule and the hardware model (batching, prefill speed) are sweeps now, not footnotes.
+- The sanity checks were rewritten again: 59.
 
-| Configuration | Short TTFT | Long TTFT (still waiting) | Long end-to-end | Throughput | Jain (GPU time) | Jain (memory-time) | Long requests | Preemptions |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VTC tokens | 10.6 s | 120 s (2) | 130 s | 440 tok/s | 0.91 | 0.55 | 26 | 0 |
-| B.2 GPU time | 8.8 s | 162 s (2) | 176 s | 466 tok/s | 1.00 | 0.67 | 20 | 0 |
-| B.2 + preempt (swap) | 6.5 s | 74 s (1) | 181 s | 463 tok/s | 1.00 | 0.68 | 19 | 13 (1.1 s) |
-| B.2 + memory term | 7.2 s | 287 s (2) | 301 s | 492 tok/s | 0.94 | 0.93 | 11 | 0 |
-| B.2 + both | 5.7 s | 264 s (1) | 371 s | 492 tok/s | 0.93 | 0.95 | 8 | 18 (1.6 s) |
+Every number below this note supersedes the numbers in the notes above and in earlier versions of this file.
 
-Four findings and a control, as corrected: tokens misprice long prompts in a direction that depends on the
-batching model (38% of the GPU for the two long clients with a shared decode step, 19% with an additive one),
-while B.2 gives them their 26% either way; preemption with swap brings the first token forward (long TTFT
-162 → 74 s, short 8.8 → 6.5 s) without changing shares, throughput or completion time (long end-to-end
-176 → 181 s; the long requests are suspended 93 s on average), for 1 s of swapping per 30 minutes; the memory
-term works as the proposal predicted and is a policy knob (long requests 20 → 11, memory-time fairness
-0.67 → 0.93, GPU-time fairness 1.00 → 0.94), but combined with preemption as written it swaps long requests
-out right after their prefill and parks them for 283 s (long TTFT 264 s, end-to-end 371 s); recompute
-charged to the victim thrashes at T ≤ 2 prefills (zero long requests, 297 s wasted) while swap works at
-every T tried; and with a pool that fits everything VTC never decides and the long clients take 62% of the
-GPU (Jain 0.57). The deck with speaker notes is `slides/project-talk.key` (and `.pptx`, `.pdf`), study notes in
-`slides/notes.md`; the full explanation is the site page `CS854/project-guide.md`.
+Results on the mixed workload (6 short clients, 2 long), 1,800 simulated seconds, 20 seeds, mean ± sd over
+seeds (`results/runs.csv`). Latencies are seconds from arrival. "p95, pooled" is over all finished long requests
+of the 20 seeds. "Largest token gap" is the mean over finished long requests of each request's largest gap
+between two output tokens.
+
+| Configuration | Short TTFT (s) | Short end-to-end (s) | Long TTFT (s) | Long end-to-end (s) | Long end-to-end p95, pooled (s) | Long largest token gap (s) | Long requests finished | Long clients' GPU share | Jain (GPU time) | Jain (memory-time) | Output tok/s | Preemptions |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VTC tokens (`flat`) | 4.74 ± 0.28 | 13.17 ± 0.14 | 102 ± 3 | 124 ± 2 | 161 | 1.3 ± 0.1 | 27.95 ± 0.51 | 0.333 ± 0.004 | 0.964 ± 0.003 | 0.584 ± 0.016 | 62.2 ± 0.6 | 0 |
+| B.2 GPU time (`b2`) | 3.40 ± 0.27 | 11.77 ± 0.09 | 133 ± 6 | 156 ± 4 | 225 | 1.3 ± 0.1 | 22.00 ± 0.56 | 0.259 ± 0.003 | 0.999 ± 0.000 | 0.679 ± 0.021 | 68.4 ± 0.6 | 0 |
+| B.2 + preempt, swap (`b2_preempt`) | 3.47 ± 0.24 | 11.76 ± 0.10 | 107 ± 10 | 156 ± 4 | 311 | 27.6 ± 10.2 | 21.85 ± 0.67 | 0.259 ± 0.004 | 0.999 ± 0.000 | 0.678 ± 0.018 | 68.4 ± 0.7 | 4.0 ± 1.6 |
+| B.2 + memory term (`b2_mem`) | 1.88 ± 0.12 | 9.96 ± 0.09 | 254 ± 10 | 274 ± 12 | 518 | 1.3 ± 0.1 | 11.65 ± 0.67 | 0.137 ± 0.007 | 0.936 ± 0.007 | 0.934 ± 0.009 | 78.5 ± 0.9 | 0 |
+| B.2 + both (`b2_mem_preempt`) | 1.86 ± 0.15 | 9.92 ± 0.12 | 56 ± 8 | 329 ± 16 | 448 | 165.4 ± 10.5 | 9.90 ± 0.45 | 0.132 ± 0.008 | 0.930 ± 0.008 | 0.950 ± 0.006 | 78.7 ± 1.0 | 23.9 ± 3.2 |
+
+Same-seed differences, treatment − baseline, mean over the 20 seeds, with the number of seeds below and above
+zero (`results/paired.csv`):
+
+- `b2 − flat`: short TTFT −1.34 s (20 lower, 0 higher); long end-to-end +31.6 s (0, 20); long GPU share
+  −0.075 (20, 0).
+- `b2_preempt − b2`: short TTFT +0.06 s (7, 13); short end-to-end −0.01 s (11, 9); long TTFT −25.5 s (20, 0);
+  long end-to-end +0.7 s (10, 10); long GPU share +0.000 (13, 7); long largest token gap +26.3 s (0, 20);
+  per-run p95 of long end-to-end +58.6 s (3, 17).
+- `b2_mem − b2`: short TTFT −1.52 s (20, 0); long end-to-end +118.7 s (0, 20); long requests finished −10.35
+  (20, 0); Jain memory-time +0.256 (0, 20); Jain GPU time −0.064 (20, 0).
+- `b2_mem_preempt − b2_mem`: long TTFT −197.8 s (20, 0); long end-to-end +54.3 s (0, 20); long largest token
+  gap +164.1 s (0, 20); short TTFT −0.02 s (12, 8).
+
+Findings, as they stand after the second review (mixed workload, 20 seeds, unless stated):
+
+1. **A GPU-time counter (B.2) gives each client its share; what tokens do depends on the hardware.** Long
+   clients' GPU share: `flat` 0.333, `b2` 0.259 (two of eight clients: 0.250). Under the shared-step model `b2`
+   also lowers short TTFT (4.74 → 3.40 s, 20 of 20 seeds) and delays the long clients (end-to-end 124 → 156 s).
+   Under additive batching `flat` gives the long clients 0.186 and `b2` 0.260, and `b2` makes short TTFT worse
+   than `flat` (7.67 → 11.55 s, `batching_additive`). With a 10× faster prefill and shared steps the two give
+   the same share (0.250 and 0.252) and the same short TTFT (1.01 s) (`hardware`). The robust statement is
+   about shares, not about whom tokens over- or under-serve.
+2. **Preemption with swap (C.3) does not help the short clients and does not change completion time.** See the
+   paired line above: short TTFT +0.06 s, long end-to-end +0.7 s, shares unchanged. What it changes for the long
+   requests: the first token comes earlier (133 → 107 s) and is followed by a pause (mean largest token gap
+   1.3 → 27.6 s, pooled p95 of that gap 1.9 → 173.7 s; 26 s suspended on average), and the tail of completion
+   time grows (pooled p95 225 → 311 s). The rule is active only in a narrow band of T: at T ≥ 1.5 T_ref it never
+   fires and the run equals `b2`; at 1.25 T_ref it fires 0.55 times per run; at T ≤ 0.75 T_ref it evicts
+   17.7 to 22.3 requests per run, 14.6 to 20.4 of them right after their prefill token, and long end-to-end gets
+   worse (166 to 168 s against 156 s). Swapping itself is cheap: 0.29 s per 30 minutes at 25 GB/s, 8.4 s at
+   1 GB/s (`bandwidth`). On the bursty workload preemption does lower short TTFT (2.45 → 2.10 s, 20 of 20), but by
+   taking GPU share from the long clients (0.179 → 0.131, 20 of 20; long end-to-end +21.7 s).
+3. **The memory term is a policy knob that moves service from long to short clients.** `b2_mem − b2` at the
+   reference price: short TTFT −1.52 s, long end-to-end +118.7 s, long requests finished 22.00 → 11.65, Jain on
+   memory-time 0.679 → 0.934, Jain on GPU time 0.999 → 0.936, each in 20 of 20 seeds. Monotone over the whole
+   β sweep (0 to 4×: long requests finished 22.00 → 9.30, Jain on memory-time 0.679 → 0.983). Three conditions
+   go with it: (a) the reference price is about 8× what holding memory costs on the measured hardware; at the
+   hardware-implied price (the 0.125× row) the effect is smaller (long requests finished 18.30, Jain on
+   memory-time 0.763, short TTFT 2.74 s); (b) it acts only under memory pressure: from 768 pages up `b2` and
+   `b2_mem` differ by less than 0.2 long requests (pool sweep); (c) it depends on the lift rule: under
+   `lift="paper"` it barely moves the long clients' share (`b2` 0.474, `b2_mem` 0.457).
+4. **Memory term + preemption parks long requests.** Long TTFT looks excellent (56 s against 254 s for `b2_mem`)
+   while mean end-to-end is worse (329 against 274 s, 20 of 20 seeds); the mean largest token gap is 165.4 s and
+   a long request is suspended 248 s on average; 10.0 of the 23.9 evictions per run hit a request that had only
+   its prefill token. Protecting a request for its first 8 or 32 tokens removes those early evictions but not
+   the parking: long end-to-end 324 and 327 s, largest token gap 168.7 and 179.5 s (`protect_b2_mem_preempt`).
+5. **Recompute instead of swap thrashes when T is below the admission jump, whoever pays.** `b2_preempt` with
+   recompute finishes 0.90 to 0.95 long requests in 30 minutes at T ≤ 0.75 T_ref; the combined mode finishes 0.45
+   up to 2 T_ref (its admission jump includes the memory charge during the prefill), 7.20 at 4 T_ref and 11.50 at
+   8 T_ref. `charge_recompute` gives 0.45, 0.60 and 0.60 when the preempted client, the admitted client or nobody
+   pays, so "the victim pays" is not the cause. Swap does not collapse at any T tried.
+6. **Control: without memory pressure VTC never decides.** From 1,296 pages the swept modes agree within 0.3
+   long requests and the long clients take 0.547 to 0.550 of the GPU (Jain on GPU time 0.674 to 0.679). At 768
+   and 1,024 pages short TTFT is already 1.10 to 1.33 s and the memory term has no effect, while long TTFT is
+   still 55 to 72 s.
+7. **The lift rule changes everything about shares.** With the letter of Algorithm 2 the long clients get 0.399
+   to 0.497 of the GPU in every mode and short TTFT is 6.07 to 9.66 s. The project's variant is a modelling
+   decision and is labelled as such.
+
+Limits that remain: the scheduler is simulated; the cost model is fitted on single-sequence calls with no batch
+calibration, so the batching model is an assumption (bracketed by the shared and additive sweeps); prefill
+iterations are exclusive, while real servers interleave or chunk prefill; clients are closed-loop with fixed
+concurrency; the lift rule is a decision; one pool size (640 pages) is the main operating point; swap cost is
+computed from bytes and bandwidth, not measured; the reference β is a price, and the control measurement behind
+that statement is one run on one machine. The deck with speaker notes is `slides/project-talk.key` (and `.pptx`,
+`.pdf`), study notes in `slides/notes.md`.
 
 ## 0. The one-paragraph version
 
@@ -124,6 +241,8 @@ CS854-project/
   report/                  the 6 to 8 page report, later
 ```
 
+[The repository as it is now, with every script and result file, is listed in `README.md`.]
+
 Rule for every file: no classes beyond the four in `sim.py`, no frameworks, no config files. A reader
 should be able to open any script and follow it top to bottom in ten minutes.
 
@@ -144,7 +263,8 @@ Ollama details that will bite if ignored:
 - Set `options.num_ctx` to at least the prompt length plus output (use 16384). The default is 4096 and
   longer prompts are silently truncated.
 - Set `keep_alive` to `10m` so the model stays loaded; discard the first call (`load_duration` > 0).
-- Set `temperature` 0 and a fixed `num_predict` so decode length is the same every time.
+- Set `temperature` 0 and a fixed `num_predict` so decode length is the same every time. [`num_predict` is only
+  a cap; the script now sends raw-mode prompts so every call runs to it. See Status.]
 - Only one model loaded at a time. Do not run anything else heavy during the run.
 
 ### Measurement 2: interference (`measure/ollama_interference.py`)
@@ -158,6 +278,8 @@ This is the memory-pressure measurement from the proposal, scaled to one machine
 - Run B: the same short client while a long client (8K in, 256 out) runs in a second thread.
 - Output: `results/interference.csv`. The ratio of B to A per-token decode time is the direct
   evidence that a long request slows a short one even when the counters say they are equal.
+  [The script now also runs C, the same client next to a short request, as the control, and runs against a
+  second server on port 11435; see `README.md`. B against A alone does not isolate memory; see Status.]
 
 ### Measurement 3: preemption cost (`measure/copy_bandwidth.py`, modeled)
 
@@ -177,7 +299,8 @@ computed, not measured, and gives the formula.
 ### Fit (`measure/fit_cost.py`)
 
 Fit `prefill(n_p) = a + b·n_p + c·n_p²` and `decode_ms(context) = d + e·context` by least squares on
-`profile.csv`. Write the five numbers to `results/cost.json`. This is the B.2 cost on our hardware, and
+`profile.csv`. [Now: decode per decode interval, prefill on relative error with non-negative coefficients;
+see Status.] Write the five numbers to `results/cost.json`. This is the B.2 cost on our hardware, and
 the simulator reads it instead of hard-coding anything.
 
 ## 4. Phase 2: Simulator (November 27 to December 3, Mohammad)
@@ -196,7 +319,7 @@ class Sim:       mode, beta, T, M, charge, clock, log
 ```
 
 Pages: 16 tokens per page, as in vLLM. A request holds `ceil((n_p + done) / 16)` pages while running.
-Pool size for the experiments: 4,096 pages = 65,536 tokens = 8 GB of KV for the 8B model.
+Pool size for the experiments: 4,096 pages = 65,536 tokens = 8 GB of KV for the 8B model. [640 pages; see Status.]
 
 ### The iteration loop, in order
 
@@ -204,12 +327,15 @@ Pool size for the experiments: 4,096 pages = 65,536 tokens = 8 GB of KV for the 
 2. Decode step: every running request gets one token, `done += 1`, pages grow when a page fills.
    The iteration takes `max over running of decode_ms(n_p + done)` plus the prefill time of any
    request admitted this iteration (prefill and decode share the iteration, as in continuous batching).
+   [The simulator runs a prefill as its own iteration and running decodes stall during it; the first output
+   token leaves at the end of the prefill. See the docstring of `sim/sim.py` and Status.]
 3. Retire: finished requests free their pages and record `t_finish`.
 4. Preempt (modes 3 and 5 only): `should_preempt()` below; a victim's pages go to `swapped`.
 5. Admit: while a waiting request fits in free pages, pick the client with the smallest counter among
    clients that have a waiting request, admit its head-of-line request. VTC's counter lift applies: a
    client whose queue was empty has its counter raised to the current minimum when it becomes active,
-   so it cannot cash in idle time.
+   so it cannot cash in idle time. [The default lift counts a running request as backlogged too, so a
+   closed-loop client is never lifted; Algorithm 2 as written is `lift="paper"`. See Status.]
 6. Charge: for each running request, add this iteration's cost to its client's counter:
    - `flat`: tokens processed this iteration (prefill tokens on admission, one per decode step).
    - `b2`: the fitted GPU time for those tokens.
@@ -228,6 +354,9 @@ cost    = swap_time(victim.pages)            # or recompute_time(victim.n_p), by
 benefit = the time the min-counter client's head request would otherwise wait for pages
 return victim if cost < benefit else None
 ```
+
+[The rule as implemented has no cost-benefit test, and the under-served client is the one admission would
+seat next; see Status.]
 
 Who pays is a switch: `charge="preempted" | "admitted" | "none"`, adding `cost` to that client's counter.
 A swapped request returns to the waiting list with its KV marked as held on the CPU; when readmitted it
@@ -250,12 +379,16 @@ pays the swap-in time (or the full prefill if mode is recompute).
 - Pool too small for a long request: it never admits and the sim says so instead of looping.
 - Set `T = ∞`: modes 3 and 5 reproduce modes 2 and 4 exactly.
 
+[`sim/test_sanity.py` now has 59 checks, these four among them.]
+
 ## 5. Phase 3: β, T, M (December 2 to 3)
 
 - β from Measurement 2: pick β so that the long request's memory charge over its lifetime equals the
   service the short client lost (the B-minus-A difference in decode time, summed over its requests).
-  Report it as a number with one sentence of justification, then sweep 0.5β to 2β.
-- T: start from the Theorem 4.4 bound, `2·max(w_p·L_input, w_q·M_tokens)`, sweep 0.5× to 2×.
+  Report it as a number with one sentence of justification, then sweep 0.5β to 2β. [β is now a reference
+  price, swept from 0 to 4×; the measurement does not isolate a memory cost. See Status.]
+- T: start from the Theorem 4.4 bound, `2·max(w_p·L_input, w_q·M_tokens)`, sweep 0.5× to 2×. [T is a
+  multiple of T_ref, one prefill of 8,192 tokens, swept 0.25× to 8×; see Status.]
 - M: start at 10 percent of the pool, sweep 5 to 30 percent.
 
 Output: one sensitivity figure, fairness gain and throughput loss against T and M.
@@ -271,6 +404,8 @@ says so):
 | Mixed | 6 short + 2 long (8K in, 256 out) | Main result |
 | Uniform long | 8 × (8K in, 256 out) | Memory term should change little |
 | Bursty mixed | 6 short + 2 long, arrivals in bursts | Sudden memory pressure |
+
+[Request lengths are now drawn per request around these shapes, on 20 seeds; see Status.]
 
 Per run: service per client under tokens, GPU time, and pages × iterations; max gap under each
 definition; Jain's index; short-client TTFT; throughput; preemption count and total preemption time.
@@ -321,11 +456,14 @@ Everything after that is improvement.
    tokens are processed, but its KV pages stay allocated until it finishes.
 2. Why does decode get slower with context? Each step reads the whole KV cache; more pages, more
    memory traffic. Measurement 1 shows it: 22 ms to 35 ms per token from 220 to 6K tokens.
-3. What is β in one sentence? The GPU-time price of holding one page for one iteration.
+3. What is β in one sentence? The GPU-time price of holding one page for one iteration. [In the code, per
+   page per second held; a reference price, not a measured cost. See Status.]
 4. Why is the token gap worse under the memory term? Because the scheduler now serves the long
    client less on purpose. That is the point, not a bug.
 5. When is preemption worth it? When the service gap exceeds T, the victim holds more than M pages,
    and the swap (or recompute) time is less than the time the waiting client would otherwise lose.
+   [The implemented rule has no cost test, and the results do not show it paying for the short clients on
+   the mixed workload; see Status, finding 2.]
 6. Why not charge the admitted client for the preemption? Because it did nothing wrong; charging the
    preempted client is the default, and "nobody" is the comparison.
 7. What is simulated and what is measured? Timings and KV sizes are measured on the 8B model.
